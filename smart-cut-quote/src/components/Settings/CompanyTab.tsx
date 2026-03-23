@@ -16,8 +16,10 @@ import {
 import SaveIcon from '@mui/icons-material/Save';
 
 import { query, execute, CompanyInfo } from '../../services/database';
+import { useI18n } from '../../i18n';
 
 export default function CompanyTab() {
+  const { t } = useI18n();
   const [company, setCompany] = useState<CompanyInfo>({
     company_name: '',
     business_no: '',
@@ -45,7 +47,7 @@ export default function CompanyTab() {
           setCompany(results[0]);
         }
       } catch (err: any) {
-        setError(err.message || 'Failed to load company info');
+        setError(err.message || t.settings.failedToLoad);
       } finally {
         setLoading(false);
       }
@@ -102,34 +104,34 @@ export default function CompanyTab() {
   };
 
   if (loading) {
-    return <Typography>Loading...</Typography>;
+    return <Typography>{t.common.loading}</Typography>;
   }
 
   return (
     <Box>
       <Typography variant="h6" gutterBottom>
-        Company Information
+        {t.settings.companyInformation}
       </Typography>
       <Typography variant="body2" color="text.secondary" gutterBottom>
-        This information will appear on PDF quotes
+        {t.settings.companyInfoPdfNote}
       </Typography>
 
       <Box sx={{ display: 'grid', gap: 3, maxWidth: 600, mt: 2 }}>
         {/* Basic Info */}
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Company Details
+            {t.settings.companyDetails}
           </Typography>
           <Box sx={{ display: 'grid', gap: 2 }}>
             <TextField
-              label="Company Name"
+              label={t.settings.companyName}
               value={company.company_name || ''}
               onChange={handleChange('company_name')}
               required
               fullWidth
             />
             <TextField
-              label="Business Number (ABN/Tax ID)"
+              label={t.settings.companyAbn}
               value={company.business_no || ''}
               onChange={handleChange('business_no')}
               fullWidth
@@ -140,41 +142,41 @@ export default function CompanyTab() {
         {/* Address */}
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Address
+            {t.settings.companyAddress}
           </Typography>
           <Box sx={{ display: 'grid', gap: 2 }}>
             <TextField
-              label="Address Line 1"
+              label={t.settings.companyAddressLine1}
               value={company.address_line1 || ''}
               onChange={handleChange('address_line1')}
               fullWidth
             />
             <TextField
-              label="Address Line 2"
+              label={t.settings.companyAddressLine2}
               value={company.address_line2 || ''}
               onChange={handleChange('address_line2')}
               fullWidth
             />
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
               <TextField
-                label="City"
+                label={t.settings.companyCity}
                 value={company.city || ''}
                 onChange={handleChange('city')}
               />
               <TextField
-                label="State"
+                label={t.settings.companyState}
                 value={company.state || ''}
                 onChange={handleChange('state')}
               />
             </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
               <TextField
-                label="ZIP / Postal Code"
+                label={t.settings.companyZip}
                 value={company.zip || ''}
                 onChange={handleChange('zip')}
               />
               <TextField
-                label="Country"
+                label={t.settings.companyCountry}
                 value={company.country || ''}
                 onChange={handleChange('country')}
               />
@@ -185,24 +187,24 @@ export default function CompanyTab() {
         {/* Contact */}
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Contact Information
+            {t.settings.contactInformation}
           </Typography>
           <Box sx={{ display: 'grid', gap: 2 }}>
             <TextField
-              label="Phone"
+              label={t.settings.companyPhone}
               value={company.phone || ''}
               onChange={handleChange('phone')}
               fullWidth
             />
             <TextField
-              label="Email"
+              label={t.settings.companyEmail}
               value={company.email || ''}
               onChange={handleChange('email')}
               type="email"
               fullWidth
             />
             <TextField
-              label="Website"
+              label={t.settings.companyWebsite}
               value={company.website || ''}
               onChange={handleChange('website')}
               fullWidth
@@ -218,7 +220,7 @@ export default function CompanyTab() {
           onClick={handleSave}
           disabled={saving}
         >
-          {saving ? 'Saving...' : 'Save Company Info'}
+          {saving ? t.settings.saving : t.settings.saveCompanyInfo}
         </Button>
       </Box>
 

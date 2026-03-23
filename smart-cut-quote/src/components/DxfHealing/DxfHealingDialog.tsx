@@ -25,6 +25,7 @@ import DxfToolbar from './DxfToolbar';
 import DxfSidebar from './DxfSidebar';
 import DxfStatusBar from './DxfStatusBar';
 import { useHotkeys } from './useHotkeys';
+import { useI18n } from '../../i18n';
 
 interface DxfHealingDialogProps {
   open: boolean;
@@ -42,6 +43,7 @@ export default function DxfHealingDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const { t } = useI18n();
 
   // Store actions
   const setFilePath = useDxfHealingStore(state => state.setFilePath);
@@ -158,7 +160,7 @@ export default function DxfHealingDialog({
           >
             <CircularProgress size={60} />
             <Typography variant="h6" color="text.secondary">
-              Loading DXF file...
+              {t.common.loading}
             </Typography>
           </Box>
         ) : error ? (
@@ -178,7 +180,7 @@ export default function DxfHealingDialog({
               {error}
             </Alert>
             <Button variant="contained" onClick={onClose}>
-              Close
+              {t.common.close}
             </Button>
           </Box>
         ) : (
@@ -193,10 +195,10 @@ export default function DxfHealingDialog({
                 severity={validationSummary.errors > 0 ? 'error' : 'warning'}
                 sx={{ m: 2, mb: 0 }}
               >
-                Found {validationSummary.total} issue(s): {validationSummary.errors} error(s),{' '}
-                {validationSummary.warnings} warning(s)
+                {t.healing.issuesFound}: {validationSummary.total} ({validationSummary.errors} {t.editor.errors},{' '}
+                {validationSummary.warnings} {t.common.warning})
                 {validationSummary.autoFixable > 0 &&
-                  ` (${validationSummary.autoFixable} auto-fixable)`}
+                  ` (${validationSummary.autoFixable} ${t.healing.autoFix})`}
               </Alert>
             )}
 
@@ -231,7 +233,7 @@ export default function DxfHealingDialog({
       {!loading && !error && (
         <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid #e0e0e0' }}>
           <Button onClick={handleClose} startIcon={<CloseIcon />}>
-            Cancel
+            {t.common.cancel}
           </Button>
           <Button
             variant="contained"
@@ -239,7 +241,7 @@ export default function DxfHealingDialog({
             disabled={saving || entities.length === 0}
             startIcon={saving ? <CircularProgress size={20} /> : <SaveIcon />}
           >
-            {saving ? 'Saving...' : 'Save & Close'}
+            {saving ? t.common.loading : `${t.common.save} & ${t.common.close}`}
           </Button>
         </DialogActions>
       )}

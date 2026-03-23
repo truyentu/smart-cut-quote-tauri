@@ -4,13 +4,15 @@
  * Optimized for small size (80x80) with proper aspect ratio
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readTextFile } from '@tauri-apps/plugin-fs';
 import DxfParser from 'dxf-parser';
 
 interface DxfThumbnailProps {
   filePath: string;
   size?: number;
+  /** Optional version key to force re-render when file content changes */
+  version?: number | string;
 }
 
 interface Bounds {
@@ -20,7 +22,7 @@ interface Bounds {
   maxY: number;
 }
 
-export default function DxfThumbnail({ filePath, size = 80 }: DxfThumbnailProps) {
+export default function DxfThumbnail({ filePath, size = 80, version }: DxfThumbnailProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState(false);
 
@@ -28,6 +30,8 @@ export default function DxfThumbnail({ filePath, size = 80 }: DxfThumbnailProps)
     if (!filePath) return;
 
     let isMounted = true;
+    // Reset error state on reload
+    setError(false);
 
     const loadAndRender = async () => {
       try {
@@ -55,7 +59,7 @@ export default function DxfThumbnail({ filePath, size = 80 }: DxfThumbnailProps)
     return () => {
       isMounted = false;
     };
-  }, [filePath]);
+  }, [filePath, version]); // Re-run when filePath OR version changes
 
   const renderThumbnail = (dxf: any) => {
     const canvas = canvasRef.current;
@@ -197,10 +201,9 @@ export default function DxfThumbnail({ filePath, size = 80 }: DxfThumbnailProps)
 
         case 'ARC':
           if (entity.center && entity.radius) {
-            const startAngle = (entity.startAngle * Math.PI) / 180;
-            const endAngle = (entity.endAngle * Math.PI) / 180;
+            // dxf-parser already provides angles in radians
             ctx.beginPath();
-            ctx.arc(entity.center.x, entity.center.y, entity.radius, startAngle, endAngle);
+            ctx.arc(entity.center.x, entity.center.y, entity.radius, entity.startAngle, entity.endAngle);
             ctx.stroke();
           }
           break;

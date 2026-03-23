@@ -5,8 +5,10 @@
 
 import { Box, Typography } from '@mui/material';
 import { useDxfHealingStore } from '../../stores/dxfHealingStore';
+import { useI18n } from '../../i18n';
 
 export default function DxfStatusBar() {
+  const { t } = useI18n();
   const activeTool = useDxfHealingStore(state => state.activeTool);
   const selectedEntityIds = useDxfHealingStore(state => state.selectedEntityIds);
   const validationIssues = useDxfHealingStore(state => state.validationIssues);
@@ -17,7 +19,7 @@ export default function DxfStatusBar() {
         if (selectedEntityIds.length === 0) {
           return 'Click to select entity • Ctrl+Click for multi-select • Drag to select area';
         }
-        return `${selectedEntityIds.length} entity(ies) selected • Press Delete to remove`;
+        return `${selectedEntityIds.length} ${t.editor.selected} • Press Delete to remove`;
 
       case 'DELETE':
         return 'Click entity to delete • Or use Delete key after selecting';
@@ -29,19 +31,19 @@ export default function DxfStatusBar() {
         return 'Pan mode: Drag to move canvas • Release Space to return to Select mode';
 
       default:
-        return 'Ready';
+        return t.healing.ready;
     }
   };
 
   const getValidationMessage = (): string | null => {
     if (validationIssues.length === 0) {
-      return 'No issues found ✓';
+      return `${t.validation.noIssues} ✓`;
     }
 
     const errors = validationIssues.filter(i => i.severity === 'ERROR').length;
     const warnings = validationIssues.filter(i => i.severity === 'WARNING').length;
 
-    return `${errors} error(s), ${warnings} warning(s) found`;
+    return `${errors} ${t.editor.errors}, ${warnings} ${t.common.warning}`;
   };
 
   return (

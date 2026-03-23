@@ -3,7 +3,7 @@
  * CRUD interface for managing materials
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Box,
   Button,
@@ -17,6 +17,9 @@ import {
   Alert,
   Snackbar,
   Tooltip,
+  Tabs,
+  Tab,
+  Autocomplete,
 } from '@mui/material';
 import { DataGrid, GridColDef, GridActionsCellItem } from '@mui/x-data-grid';
 import AddIcon from '@mui/icons-material/Add';
@@ -32,6 +35,8 @@ import {
   MaterialStock,
   MaterialStockInput,
 } from '../../services/database';
+import { formatCurrency } from '../../lib/formatCurrency';
+import { useI18n } from '../../i18n';
 
 interface MaterialFormData {
   name: string;
@@ -66,6 +71,7 @@ const initialFormData: MaterialFormData = {
 };
 
 export default function MaterialStockTab() {
+  const { t } = useI18n();
   const [materials, setMaterials] = useState<MaterialStock[]>([]);
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -73,6 +79,7 @@ export default function MaterialStockTab() {
   const [formData, setFormData] = useState<MaterialFormData>(initialFormData);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [selectedTab, setSelectedTab] = useState<string>('all');
 
   const loadMaterials = useCallback(async () => {
     try {
@@ -80,7 +87,7 @@ export default function MaterialStockTab() {
       const data = await getAllMaterials();
       setMaterials(data);
     } catch (err: any) {
-      setError(err.message || 'Failed to load materials');
+      setError(err.message || t.settings.failedToLoad);
     } finally {
       setLoading(false);
     }
@@ -89,6 +96,28 @@ export default function MaterialStockTab() {
   useEffect(() => {
     loadMaterials();
   }, [loadMaterials]);
+
+  // Get unique material groups and filter materials based on selected tab
+  const materialGroups = useMemo(() => {
+    const groups = Array.from(new Set(materials.map(m => m.name))).sort();
+    return ['all', ...groups];
+  }, [materials]);
+
+  const filteredMaterials = useMemo(() => {
+    if (selectedTab === 'all') {
+      return materials;
+    }
+    return materials.filter(m => m.name === selectedTab);
+  }, [materials, selectedTab]);
+
+  // Get unique grades for the selected material name
+  const availableGrades = useMemo(() => {
+    if (!formData.name) return [];
+    const gradesForMaterial = materials
+      .filter(m => m.name === formData.name)
+      .map(m => m.grade);
+    return Array.from(new Set(gradesForMaterial)).sort();
+  }, [materials, formData.name]);
 
   const handleOpenDialog = (material?: MaterialStock) => {
     if (material) {
@@ -110,7 +139,12 @@ export default function MaterialStockTab() {
       });
     } else {
       setEditingId(null);
-      setFormData(initialFormData);
+      // Auto-fill material name if adding from a specific tab (not "all")
+      const prefilledName = selectedTab !== 'all' ? selectedTab : '';
+      setFormData({
+        ...initialFormData,
+        name: prefilledName,
+      });
     }
     setDialogOpen(true);
   };
@@ -164,7 +198,7 @@ export default function MaterialStockTab() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this material?')) return;
+    if (!confirm(t.settings.confirmDeleteMaterial)) return;
 
     try {
       await deleteMaterial(id);
@@ -178,85 +212,85 @@ export default function MaterialStockTab() {
   const columns: GridColDef[] = [
     {
       field: 'name',
-      headerName: 'Material',
+      headerName: t.settings.material,
       width: 150,
     },
     {
       field: 'grade',
-      headerName: 'Grade',
+      headerName: t.settings.materialGrade,
       width: 100,
     },
     {
       field: 'thickness',
-      headerName: 'Thickness (mm)',
+      headerName: t.settings.thicknessMm,
       width: 120,
       type: 'number',
     },
     {
       field: 'sheet_width',
-      headerName: 'Width (mm)',
+      headerName: t.settings.widthMm,
       width: 100,
       type: 'number',
     },
     {
       field: 'sheet_max_length',
-      headerName: 'Length (mm)',
+      headerName: t.settings.lengthMm,
       width: 100,
       type: 'number',
     },
     {
       field: 'price_per_kg',
-      headerName: 'Price/kg ($)',
+      headerName: t.settings.pricePerKgCol,
       width: 100,
       type: 'number',
-      valueFormatter: (value: number) => `$${value.toFixed(2)}`,
+      valueFormatter: (value: number) => formatCurrency(value),
     },
     {
       field: 'density',
-      headerName: 'Density (kg/m3)',
+      headerName: t.settings.densityKgM3,
       width: 120,
       type: 'number',
     },
     {
       field: 'cutting_speed',
-      headerName: 'Cut Speed (mm/min)',
+      headerName: t.settings.cutSpeedMmMin,
       width: 140,
       type: 'number',
     },
     {
       field: 'pierce_cost',
-      headerName: 'Pierce Cost ($)',
+      headerName: t.settings.pierceCost,
       width: 110,
       type: 'number',
-      valueFormatter: (value: number) => `$${value.toFixed(2)}`,
+      valueFormatter: (value: number) => formatCurrency(value),
     },
     {
       field: 'cut_price_per_meter',
-      headerName: 'Cut Price ($/m)',
+      headerName: t.settings.cutPriceM,
       width: 130,
       type: 'number',
-      valueFormatter: (value: number) => value != null ? `$${value.toFixed(2)}/m` : '$0.00/m',
+      valueFormatter: (value: number) => value != null ? `${formatCurrency(value)}/m` : '0/m',
     },
     {
       field: 'quantity_in_stock',
-      headerName: 'Stock',
+      headerName: t.settings.stock,
       width: 80,
       type: 'number',
     },
     {
       field: 'actions',
       type: 'actions',
-      headerName: 'Actions',
+      headerName: t.common.actions,
       width: 100,
       getActions: (params) => [
         <GridActionsCellItem
           icon={<EditIcon />}
-          label="Edit"
+          label={t.common.edit}
           onClick={() => handleOpenDialog(params.row)}
         />,
         <GridActionsCellItem
           icon={<DeleteIcon />}
-          label="Delete"
+          label={t.common.delete}
           onClick={() => handleDelete(params.row.id)}
         />,
       ],
@@ -267,9 +301,9 @@ export default function MaterialStockTab() {
     <Box>
       {/* Header */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h6">Material Stock</Typography>
+        <Typography variant="h6">{t.settings.materialStock}</Typography>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Tooltip title="Refresh">
+          <Tooltip title={t.common.refresh}>
             <IconButton onClick={loadMaterials}>
               <RefreshIcon />
             </IconButton>
@@ -279,15 +313,33 @@ export default function MaterialStockTab() {
             startIcon={<AddIcon />}
             onClick={() => handleOpenDialog()}
           >
-            Add Material
+            {t.settings.addMaterial}
           </Button>
         </Box>
+      </Box>
+
+      {/* Material Group Tabs */}
+      <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
+        <Tabs
+          value={selectedTab}
+          onChange={(_, newValue) => setSelectedTab(newValue)}
+          variant="scrollable"
+          scrollButtons="auto"
+        >
+          {materialGroups.map((group) => (
+            <Tab
+              key={group}
+              label={group === 'all' ? t.settings.allMaterials : group}
+              value={group}
+            />
+          ))}
+        </Tabs>
       </Box>
 
       {/* Data Grid */}
       <Box sx={{ height: 500, width: '100%' }}>
         <DataGrid
-          rows={materials}
+          rows={filteredMaterials}
           columns={columns}
           loading={loading}
           pageSizeOptions={[10, 25, 50]}
@@ -301,93 +353,113 @@ export default function MaterialStockTab() {
       {/* Add/Edit Dialog */}
       <Dialog open={dialogOpen} onClose={handleCloseDialog} maxWidth="md" fullWidth>
         <DialogTitle>
-          {editingId ? 'Edit Material' : 'Add New Material'}
+          {editingId ? t.settings.editMaterial : t.settings.addNewMaterial}
         </DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, mt: 1 }}>
-            <TextField
-              label="Material Name"
+            <Autocomplete
+              freeSolo
+              options={materialGroups.filter(g => g !== 'all')}
               value={formData.name}
-              onChange={handleInputChange('name')}
-              required
-              placeholder="e.g., Stainless Steel"
+              onInputChange={(_, newValue) => {
+                setFormData(prev => ({ ...prev, name: newValue }));
+              }}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label={t.settings.materialNameLabel}
+                  required
+                  placeholder={t.settings.materialNamePlaceholder}
+                  helperText={t.settings.materialNameHelper}
+                />
+              )}
             />
-            <TextField
-              label="Grade"
+            <Autocomplete
+              freeSolo
+              options={availableGrades}
               value={formData.grade}
-              onChange={handleInputChange('grade')}
-              required
-              placeholder="e.g., 304"
+              onInputChange={(_, newValue) => {
+                setFormData(prev => ({ ...prev, grade: newValue }));
+              }}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label={t.settings.gradeLabel}
+                  required
+                  placeholder={t.settings.gradePlaceholder}
+                  helperText={t.settings.gradeHelper}
+                />
+              )}
             />
             <TextField
-              label="Thickness (mm)"
+              label={t.settings.thicknessMm}
               value={formData.thickness}
               onChange={handleInputChange('thickness')}
               type="number"
               required
             />
             <TextField
-              label="Density (kg/m3)"
+              label={t.settings.densityKgM3}
               value={formData.density}
               onChange={handleInputChange('density')}
               type="number"
               required
             />
             <TextField
-              label="Sheet Width (mm)"
+              label={t.settings.sheetWidthMm}
               value={formData.sheet_width}
               onChange={handleInputChange('sheet_width')}
               type="number"
               required
             />
             <TextField
-              label="Sheet Max Length (mm)"
+              label={t.settings.sheetMaxLengthMm}
               value={formData.sheet_max_length}
               onChange={handleInputChange('sheet_max_length')}
               type="number"
               required
             />
             <TextField
-              label="Price per kg ($)"
+              label={t.settings.pricePerKg}
               value={formData.price_per_kg}
               onChange={handleInputChange('price_per_kg')}
               type="number"
               required
             />
             <TextField
-              label="Cut Price ($/m)"
+              label={t.settings.cutPricePerM}
               value={formData.cut_price_per_meter}
               onChange={handleInputChange('cut_price_per_meter')}
               type="number"
               required
-              helperText="Price per meter for length-based cutting cost"
+              helperText={t.settings.cutPriceHelper}
             />
             <TextField
-              label="Cutting Speed (mm/min)"
+              label={t.settings.cuttingSpeedMmMin}
               value={formData.cutting_speed}
               onChange={handleInputChange('cutting_speed')}
               type="number"
             />
             <TextField
-              label="Pierce Time (s)"
+              label={t.settings.pierceTimeS}
               value={formData.pierce_time}
               onChange={handleInputChange('pierce_time')}
               type="number"
             />
             <TextField
-              label="Pierce Cost ($)"
+              label={t.settings.pierceCost}
               value={formData.pierce_cost}
               onChange={handleInputChange('pierce_cost')}
               type="number"
             />
             <TextField
-              label="Quantity in Stock"
+              label={t.settings.quantityInStock}
               value={formData.quantity_in_stock}
               onChange={handleInputChange('quantity_in_stock')}
               type="number"
             />
             <TextField
-              label="Minimum Quantity"
+              label={t.settings.minimumQuantity}
               value={formData.min_quantity}
               onChange={handleInputChange('min_quantity')}
               type="number"
@@ -395,9 +467,9 @@ export default function MaterialStockTab() {
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseDialog}>Cancel</Button>
+          <Button onClick={handleCloseDialog}>{t.common.cancel}</Button>
           <Button onClick={handleSave} variant="contained">
-            {editingId ? 'Update' : 'Create'}
+            {editingId ? t.settings.update : t.settings.create}
           </Button>
         </DialogActions>
       </Dialog>

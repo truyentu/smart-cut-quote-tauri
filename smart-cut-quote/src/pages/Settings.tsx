@@ -27,6 +27,7 @@ import PricingTab from '../components/Settings/PricingTab';
 import CompanyTab from '../components/Settings/CompanyTab';
 
 import { getDatabase } from '../services/database';
+import { useI18n } from '../i18n';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -58,6 +59,7 @@ function a11yProps(index: number) {
 }
 
 export default function Settings() {
+  const { t } = useI18n();
   const [tabValue, setTabValue] = useState(0);
   const [dbReady, setDbReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +87,7 @@ export default function Settings() {
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="error">
-          <Typography variant="h6">Database Error</Typography>
+          <Typography variant="h6">{t.settings.databaseError}</Typography>
           <Typography>{error}</Typography>
         </Alert>
       </Box>
@@ -104,7 +106,7 @@ export default function Settings() {
         }}
       >
         <CircularProgress />
-        <Typography sx={{ ml: 2 }}>Connecting to database...</Typography>
+        <Typography sx={{ ml: 2 }}>{t.settings.connectingToDatabase}</Typography>
       </Box>
     );
   }
@@ -115,7 +117,7 @@ export default function Settings() {
       <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
         <Typography variant="h5" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <SettingsIcon />
-          Settings & Configuration
+          {t.settings.title}
         </Typography>
       </Box>
 
@@ -130,31 +132,31 @@ export default function Settings() {
         >
           <Tab
             icon={<InventoryIcon />}
-            label="Materials"
+            label={t.settings.tabMaterials}
             {...a11yProps(0)}
             iconPosition="start"
           />
           <Tab
             icon={<PrecisionManufacturingIcon />}
-            label="Machines"
+            label={t.settings.tabMachines}
             {...a11yProps(1)}
             iconPosition="start"
           />
           <Tab
             icon={<BuildIcon />}
-            label="Operations"
+            label={t.settings.tabOperations}
             {...a11yProps(2)}
             iconPosition="start"
           />
           <Tab
             icon={<AttachMoneyIcon />}
-            label="Pricing"
+            label={t.settings.tabPricing}
             {...a11yProps(3)}
             iconPosition="start"
           />
           <Tab
             icon={<BusinessIcon />}
-            label="Company"
+            label={t.settings.tabCompany}
             {...a11yProps(4)}
             iconPosition="start"
           />

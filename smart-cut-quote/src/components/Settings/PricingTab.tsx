@@ -20,8 +20,10 @@ import {
 import SaveIcon from '@mui/icons-material/Save';
 
 import { getAppSettings, updateAppSettings, AppSettings } from '../../services/database';
+import { useI18n } from '../../i18n';
 
 export default function PricingTab() {
+  const { t } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -35,7 +37,7 @@ export default function PricingTab() {
         const data = await getAppSettings();
         setSettings(data);
       } catch (err: any) {
-        setError(err.message || 'Failed to load settings');
+        setError(err.message || t.settings.failedToLoad);
       } finally {
         setLoading(false);
       }
@@ -68,35 +70,35 @@ export default function PricingTab() {
   };
 
   if (loading || !settings) {
-    return <Typography>Loading...</Typography>;
+    return <Typography>{t.common.loading}</Typography>;
   }
 
   return (
     <Box>
       <Typography variant="h6" gutterBottom>
-        Pricing Configuration
+        {t.settings.pricingConfiguration}
       </Typography>
 
       <Box sx={{ display: 'grid', gap: 3, maxWidth: 600 }}>
         {/* Markup Section */}
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Default Markup
+            {t.settings.defaultMarkup}
           </Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
             <TextField
-              label="Price Markup (%)"
+              label={t.settings.priceMarkupPercent}
               type="number"
               value={settings.default_price_markup}
               onChange={handleChange('default_price_markup')}
-              helperText="Applied to final subtotal"
+              helperText={t.settings.appliedToSubtotal}
             />
             <TextField
-              label="Material Markup (%)"
+              label={t.settings.materialMarkupPercent}
               type="number"
               value={settings.default_material_markup}
               onChange={handleChange('default_material_markup')}
-              helperText="Applied to material cost"
+              helperText={t.settings.appliedToMaterial}
             />
           </Box>
         </Paper>
@@ -104,14 +106,14 @@ export default function PricingTab() {
         {/* Tax Section */}
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Tax Configuration
+            {t.settings.taxConfiguration}
           </Typography>
           <TextField
-            label="Tax Rate (%)"
+            label={t.settings.taxRatePercent}
             type="number"
             value={settings.default_tax_rate}
             onChange={handleChange('default_tax_rate')}
-            helperText="Applied after discounts"
+            helperText={t.settings.appliedAfterDiscounts}
             fullWidth
           />
         </Paper>
@@ -119,17 +121,17 @@ export default function PricingTab() {
         {/* Order Settings */}
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Order Settings
+            {t.settings.orderSettings}
           </Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
             <TextField
-              label="Minimum Order Amount ($)"
+              label={t.settings.minimumOrderAmount}
               type="number"
               value={settings.minimum_order_amount}
               onChange={handleChange('minimum_order_amount')}
             />
             <TextField
-              label="Default Validity (days)"
+              label={t.settings.defaultValidityDays}
               type="number"
               value={settings.default_validity_days}
               onChange={handleChange('default_validity_days')}
@@ -140,7 +142,7 @@ export default function PricingTab() {
         {/* Pricing Strategy */}
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Pricing Strategy
+            {t.settings.pricingStrategy}
           </Typography>
           <FormControl>
             <RadioGroup
@@ -157,9 +159,9 @@ export default function PricingTab() {
                 control={<Radio />}
                 label={
                   <Box>
-                    <Typography variant="body1">Hybrid (Recommended)</Typography>
+                    <Typography variant="body1">{t.settings.hybridRecommended}</Typography>
                     <Typography variant="caption" color="text.secondary">
-                      Uses full sheet if utilization {'>'} threshold, otherwise uses area
+                      {t.settings.hybridDescription}
                     </Typography>
                   </Box>
                 }
@@ -169,9 +171,9 @@ export default function PricingTab() {
                 control={<Radio />}
                 label={
                   <Box>
-                    <Typography variant="body1">Sheet-based</Typography>
+                    <Typography variant="body1">{t.settings.sheetBased}</Typography>
                     <Typography variant="caption" color="text.secondary">
-                      Always charge for full sheet
+                      {t.settings.sheetBasedDescription}
                     </Typography>
                   </Box>
                 }
@@ -181,9 +183,9 @@ export default function PricingTab() {
                 control={<Radio />}
                 label={
                   <Box>
-                    <Typography variant="body1">Utilization-based</Typography>
+                    <Typography variant="body1">{t.settings.utilizationBased}</Typography>
                     <Typography variant="caption" color="text.secondary">
-                      Only charge for used area
+                      {t.settings.utilizationBasedDescription}
                     </Typography>
                   </Box>
                 }
@@ -194,13 +196,13 @@ export default function PricingTab() {
           {settings.pricing_strategy === 'hybrid' && (
             <Box sx={{ mt: 2, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
               <TextField
-                label="Min Utilization Threshold (%)"
+                label={t.settings.minUtilizationThreshold}
                 type="number"
                 value={settings.min_utilization_threshold}
                 onChange={handleChange('min_utilization_threshold')}
               />
               <TextField
-                label="Scrap Value (%)"
+                label={t.settings.scrapValuePercent}
                 type="number"
                 value={settings.scrap_value_percent}
                 onChange={handleChange('scrap_value_percent')}
@@ -212,16 +214,16 @@ export default function PricingTab() {
         {/* Currency Settings */}
         <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Currency
+            {t.settings.currency}
           </Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
             <TextField
-              label="Currency Symbol"
+              label={t.settings.currencySymbol}
               value={settings.currency_symbol}
               onChange={handleChange('currency_symbol')}
             />
             <TextField
-              label="Currency Code"
+              label={t.settings.currencyCode}
               value={settings.currency_code}
               onChange={handleChange('currency_code')}
             />
@@ -236,7 +238,7 @@ export default function PricingTab() {
           onClick={handleSave}
           disabled={saving}
         >
-          {saving ? 'Saving...' : 'Save Settings'}
+          {saving ? t.settings.saving : t.settings.saveSettings}
         </Button>
       </Box>
 

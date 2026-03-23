@@ -29,9 +29,11 @@ import BuildIcon from '@mui/icons-material/Build';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import StraightenIcon from '@mui/icons-material/Straighten';
 import { useDxfHealingStore } from '../../stores/dxfHealingStore';
+import { useI18n } from '../../i18n';
 import type { DxfTool } from '../../types/dxfHealing';
 
 export default function DxfToolbar() {
+  const { t } = useI18n();
   const activeTool = useDxfHealingStore(state => state.activeTool);
   const setActiveTool = useDxfHealingStore(state => state.setActiveTool);
   const deleteSelected = useDxfHealingStore(state => state.deleteSelected);
@@ -132,13 +134,13 @@ export default function DxfToolbar() {
         size="small"
       >
         <ToggleButton value="SELECT">
-          <Tooltip title="Select (S)">
+          <Tooltip title={`${t.editor.select} (S)`}>
             <MouseIcon />
           </Tooltip>
         </ToggleButton>
 
         <ToggleButton value="DELETE">
-          <Tooltip title="Delete (D)">
+          <Tooltip title={`${t.editor.deleteTool} (D)`}>
             <DeleteIcon />
           </Tooltip>
         </ToggleButton>
@@ -153,7 +155,7 @@ export default function DxfToolbar() {
       <Divider orientation="vertical" flexItem />
 
       {/* Editing actions */}
-      <Tooltip title="Delete Selected (Delete)">
+      <Tooltip title={`${t.editor.deleteTool} (Delete)`}>
         <span>
           <IconButton
             size="small"
@@ -196,7 +198,7 @@ export default function DxfToolbar() {
       <Divider orientation="vertical" flexItem />
 
       {/* Undo/Redo */}
-      <Tooltip title="Undo (Ctrl+Z)">
+      <Tooltip title={`${t.editor.undo} (Ctrl+Z)`}>
         <span>
           <IconButton size="small" onClick={undo} disabled={!canUndo()}>
             <UndoIcon />
@@ -204,7 +206,7 @@ export default function DxfToolbar() {
         </span>
       </Tooltip>
 
-      <Tooltip title="Redo (Ctrl+Y)">
+      <Tooltip title={`${t.editor.redo} (Ctrl+Y)`}>
         <span>
           <IconButton size="small" onClick={redo} disabled={!canRedo()}>
             <RedoIcon />
@@ -215,14 +217,14 @@ export default function DxfToolbar() {
       <Divider orientation="vertical" flexItem />
 
       {/* Auto-Fix Tools */}
-      <Tooltip title="Auto-Fix Tools">
+      <Tooltip title={t.healing.autoFix}>
         <Button
           size="small"
           startIcon={<BuildIcon />}
           onClick={handleAutoFixMenuOpen}
           sx={{ textTransform: 'none' }}
         >
-          Auto-Fix
+          {t.healing.autoFix}
         </Button>
       </Tooltip>
 
@@ -264,7 +266,7 @@ export default function DxfToolbar() {
       {/* Selection info */}
       {selectedEntityIds.length > 0 && (
         <Box sx={{ color: 'text.secondary', fontSize: 14 }}>
-          {selectedEntityIds.length} selected
+          {selectedEntityIds.length} {t.editor.selected.toLowerCase()}
         </Box>
       )}
 

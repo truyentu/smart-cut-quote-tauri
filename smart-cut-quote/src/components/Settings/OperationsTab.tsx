@@ -34,12 +34,13 @@ import {
   OperationInput,
   OperationCostType,
 } from '../../services/database';
+import { useI18n } from '../../i18n';
 
 const costTypes: { value: OperationCostType; label: string }[] = [
   { value: 'per_unit', label: 'Per Unit (flat fee)' },
-  { value: 'per_area', label: 'Per Area ($/m2)' },
-  { value: 'per_length', label: 'Per Length ($/m)' },
-  { value: 'per_count', label: 'Per Count ($/piece)' },
+  { value: 'per_area', label: 'Per Area (/m2)' },
+  { value: 'per_length', label: 'Per Length (/m)' },
+  { value: 'per_count', label: 'Per Count (/piece)' },
   { value: 'time_based', label: 'Time Based (min × hourly rate)' },
 ];
 
@@ -60,6 +61,7 @@ const initialFormData: OperationFormData = {
 };
 
 export default function OperationsTab() {
+  const { t } = useI18n();
   const [operations, setOperations] = useState<Operation[]>([]);
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -74,7 +76,7 @@ export default function OperationsTab() {
       const data = await getAllOperations();
       setOperations(data);
     } catch (err: any) {
-      setError(err.message || 'Failed to load operations');
+      setError(err.message || t.settings.failedToLoad);
     } finally {
       setLoading(false);
     }
@@ -133,7 +135,7 @@ export default function OperationsTab() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this operation?')) return;
+    if (!confirm(t.settings.confirmDeleteOperation)) return;
 
     try {
       await deleteOperation(id);
@@ -145,30 +147,30 @@ export default function OperationsTab() {
   };
 
   const columns: GridColDef[] = [
-    { field: 'name', headerName: 'Operation', width: 150 },
+    { field: 'name', headerName: t.settings.operationName, width: 150 },
     {
       field: 'cost_type',
-      headerName: 'Cost Type',
+      headerName: t.settings.costType,
       width: 180,
-      valueFormatter: (value: string) => costTypes.find(t => t.value === value)?.label || value,
+      valueFormatter: (value: string) => costTypes.find(ct => ct.value === value)?.label || value,
     },
     {
       field: 'cost',
-      headerName: 'Cost ($)',
+      headerName: t.settings.costDollar,
       width: 100,
       type: 'number',
       valueFormatter: (value: number) => `$${value.toFixed(2)}`,
     },
-    { field: 'time_minutes', headerName: 'Time (min)', width: 100, type: 'number' },
-    { field: 'description', headerName: 'Description', width: 200 },
+    { field: 'time_minutes', headerName: t.settings.timeMin, width: 100, type: 'number' },
+    { field: 'description', headerName: t.settings.operationDescription, width: 200 },
     {
       field: 'actions',
       type: 'actions',
-      headerName: 'Actions',
+      headerName: t.common.actions,
       width: 100,
       getActions: (params) => [
-        <GridActionsCellItem icon={<EditIcon />} label="Edit" onClick={() => handleOpenDialog(params.row)} />,
-        <GridActionsCellItem icon={<DeleteIcon />} label="Delete" onClick={() => handleDelete(params.row.id)} />,
+        <GridActionsCellItem icon={<EditIcon />} label={t.common.edit} onClick={() => handleOpenDialog(params.row)} />,
+        <GridActionsCellItem icon={<DeleteIcon />} label={t.common.delete} onClick={() => handleDelete(params.row.id)} />,
       ],
     },
   ];
@@ -176,13 +178,13 @@ export default function OperationsTab() {
   return (
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h6">Operations Library</Typography>
+        <Typography variant="h6">{t.settings.operationsLibrary}</Typography>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Tooltip title="Refresh">
+          <Tooltip title={t.common.refresh}>
             <IconButton onClick={loadOperations}><RefreshIcon /></IconButton>
           </Tooltip>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()}>
-            Add Operation
+            {t.settings.addOperation}
           </Button>
         </Box>
       </Box>
@@ -199,18 +201,18 @@ export default function OperationsTab() {
       </Box>
 
       <Dialog open={dialogOpen} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>{editingId ? 'Edit Operation' : 'Add New Operation'}</DialogTitle>
+        <DialogTitle>{editingId ? t.settings.editOperation : t.settings.addNewOperation}</DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'grid', gap: 2, mt: 1 }}>
             <TextField
-              label="Operation Name"
+              label={t.settings.operationName}
               value={formData.name}
               onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
               required
             />
             <TextField
               select
-              label="Cost Type"
+              label={t.settings.costType}
               value={formData.cost_type}
               onChange={(e) => setFormData(prev => ({ ...prev, cost_type: e.target.value as OperationCostType }))}
               required
@@ -220,7 +222,7 @@ export default function OperationsTab() {
               ))}
             </TextField>
             <TextField
-              label="Cost ($)"
+              label={t.settings.cost}
               value={formData.cost}
               onChange={(e) => setFormData(prev => ({ ...prev, cost: e.target.value }))}
               type="number"
@@ -228,14 +230,14 @@ export default function OperationsTab() {
             />
             {formData.cost_type === 'time_based' && (
               <TextField
-                label="Time (minutes)"
+                label={t.settings.timeMinutes}
                 value={formData.time_minutes}
                 onChange={(e) => setFormData(prev => ({ ...prev, time_minutes: e.target.value }))}
                 type="number"
               />
             )}
             <TextField
-              label="Description"
+              label={t.settings.operationDescription}
               value={formData.description}
               onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
               multiline
@@ -244,8 +246,8 @@ export default function OperationsTab() {
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseDialog}>Cancel</Button>
-          <Button onClick={handleSave} variant="contained">{editingId ? 'Update' : 'Create'}</Button>
+          <Button onClick={handleCloseDialog}>{t.common.cancel}</Button>
+          <Button onClick={handleSave} variant="contained">{editingId ? t.settings.update : t.settings.create}</Button>
         </DialogActions>
       </Dialog>
 

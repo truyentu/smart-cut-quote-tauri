@@ -32,6 +32,7 @@ import {
   Machine,
   MachineInput,
 } from '../../services/database';
+import { useI18n } from '../../i18n';
 
 interface MachineFormData {
   name: string;
@@ -50,6 +51,7 @@ const initialFormData: MachineFormData = {
 };
 
 export default function MachineTab() {
+  const { t } = useI18n();
   const [machines, setMachines] = useState<Machine[]>([]);
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -64,7 +66,7 @@ export default function MachineTab() {
       const data = await getAllMachines();
       setMachines(data);
     } catch (err: any) {
-      setError(err.message || 'Failed to load machines');
+      setError(err.message || t.settings.failedToLoad);
     } finally {
       setLoading(false);
     }
@@ -132,7 +134,7 @@ export default function MachineTab() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this machine?')) return;
+    if (!confirm(t.settings.confirmDeleteMachine)) return;
 
     try {
       await deleteMachine(id);
@@ -144,25 +146,25 @@ export default function MachineTab() {
   };
 
   const columns: GridColDef[] = [
-    { field: 'name', headerName: 'Machine Name', width: 200 },
+    { field: 'name', headerName: t.settings.machineName, width: 200 },
     {
       field: 'hourly_rate',
-      headerName: 'Hourly Rate ($)',
+      headerName: t.settings.hourlyRateDollar,
       width: 130,
       type: 'number',
       valueFormatter: (value: number) => `$${value.toFixed(2)}/hr`,
     },
-    { field: 'max_sheet_width', headerName: 'Max Width (mm)', width: 130, type: 'number' },
-    { field: 'max_sheet_length', headerName: 'Max Length (mm)', width: 130, type: 'number' },
-    { field: 'power_kw', headerName: 'Power (kW)', width: 100, type: 'number' },
+    { field: 'max_sheet_width', headerName: t.settings.maxWidthMm, width: 130, type: 'number' },
+    { field: 'max_sheet_length', headerName: t.settings.maxLengthMm, width: 130, type: 'number' },
+    { field: 'power_kw', headerName: t.settings.powerKw, width: 100, type: 'number' },
     {
       field: 'actions',
       type: 'actions',
-      headerName: 'Actions',
+      headerName: t.common.actions,
       width: 100,
       getActions: (params) => [
-        <GridActionsCellItem icon={<EditIcon />} label="Edit" onClick={() => handleOpenDialog(params.row)} />,
-        <GridActionsCellItem icon={<DeleteIcon />} label="Delete" onClick={() => handleDelete(params.row.id)} />,
+        <GridActionsCellItem icon={<EditIcon />} label={t.common.edit} onClick={() => handleOpenDialog(params.row)} />,
+        <GridActionsCellItem icon={<DeleteIcon />} label={t.common.delete} onClick={() => handleDelete(params.row.id)} />,
       ],
     },
   ];
@@ -170,13 +172,13 @@ export default function MachineTab() {
   return (
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h6">Machines</Typography>
+        <Typography variant="h6">{t.settings.machines}</Typography>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Tooltip title="Refresh">
+          <Tooltip title={t.common.refresh}>
             <IconButton onClick={loadMachines}><RefreshIcon /></IconButton>
           </Tooltip>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()}>
-            Add Machine
+            {t.settings.addMachine}
           </Button>
         </Box>
       </Box>
@@ -193,19 +195,19 @@ export default function MachineTab() {
       </Box>
 
       <Dialog open={dialogOpen} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>{editingId ? 'Edit Machine' : 'Add New Machine'}</DialogTitle>
+        <DialogTitle>{editingId ? t.settings.editMachine : t.settings.addNewMachine}</DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'grid', gap: 2, mt: 1 }}>
-            <TextField label="Machine Name" value={formData.name} onChange={handleInputChange('name')} required />
-            <TextField label="Hourly Rate ($)" value={formData.hourly_rate} onChange={handleInputChange('hourly_rate')} type="number" required />
-            <TextField label="Max Sheet Width (mm)" value={formData.max_sheet_width} onChange={handleInputChange('max_sheet_width')} type="number" />
-            <TextField label="Max Sheet Length (mm)" value={formData.max_sheet_length} onChange={handleInputChange('max_sheet_length')} type="number" />
-            <TextField label="Power (kW)" value={formData.power_kw} onChange={handleInputChange('power_kw')} type="number" />
+            <TextField label={t.settings.machineName} value={formData.name} onChange={handleInputChange('name')} required />
+            <TextField label={t.settings.hourlyRate} value={formData.hourly_rate} onChange={handleInputChange('hourly_rate')} type="number" required />
+            <TextField label={t.settings.maxSheetWidthMm} value={formData.max_sheet_width} onChange={handleInputChange('max_sheet_width')} type="number" />
+            <TextField label={t.settings.maxSheetLengthMm} value={formData.max_sheet_length} onChange={handleInputChange('max_sheet_length')} type="number" />
+            <TextField label={t.settings.powerKw} value={formData.power_kw} onChange={handleInputChange('power_kw')} type="number" />
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseDialog}>Cancel</Button>
-          <Button onClick={handleSave} variant="contained">{editingId ? 'Update' : 'Create'}</Button>
+          <Button onClick={handleCloseDialog}>{t.common.cancel}</Button>
+          <Button onClick={handleSave} variant="contained">{editingId ? t.settings.update : t.settings.create}</Button>
         </DialogActions>
       </Dialog>
 

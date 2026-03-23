@@ -5,12 +5,25 @@
  * Enhanced with metadata calculation (cutLength, pierceCount, area, dimensions)
  */
 
-import React, { useEffect, useRef, useState } from 'react';
-import { Box, CircularProgress, Alert, Typography, IconButton, Tooltip } from '@mui/material';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import {
+  Box,
+  CircularProgress,
+  Alert,
+  Typography,
+  IconButton,
+  Tooltip,
+  FormControlLabel,
+  Checkbox,
+  Chip,
+} from '@mui/material';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { readTextFile } from '@tauri-apps/plugin-fs';
 import DxfParser from 'dxf-parser';
 import { useQuoteStore } from '../../stores/quoteStore';
+import { isAnnotationLineType } from '../../lib/dxf-converter/lineClassifier';
+import { useI18n } from '../../i18n';
 
 interface DxfViewerProps {
   filePath: string;
@@ -39,11 +52,16 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
   const updateFile = useQuoteStore((state) => state.updateFile);
   const renderRequestRef = useRef<number>(0);
   const loadRequestRef = useRef<number>(0);
+  const { t } = useI18n();
 
   // Viewport state for pan and zoom
   const [viewport, setViewport] = useState<ViewportTransform>({ offsetX: 0, offsetY: 0, scale: 1 });
   const isPanning = useRef(false);
   const lastMousePos = useRef({ x: 0, y: 0 });
+
+  // Hide internal lines toggle (Phase 1 of Line Classification)
+  const [hideInternalLines, setHideInternalLines] = useState(false);
+  const [internalLinesCount, setInternalLinesCount] = useState(0);
 
   // Effect to load and render DXF when filePath changes
   useEffect(() => {
@@ -69,7 +87,7 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     };
   }, [filePath]);
 
-  // Effect to re-render when dxfData, viewport, or container size changes
+  // Effect to re-render when dxfData, viewport, hideInternalLines, or container size changes
   useEffect(() => {
     if (!dxfData) return;
 
@@ -93,7 +111,7 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     return () => {
       resizeObserver.disconnect();
     };
-  }, [dxfData, viewport]);
+  }, [dxfData, viewport, hideInternalLines]);
 
   const loadAndRenderDxf = async (path: string, requestId: number) => {
     try {
@@ -125,6 +143,14 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
 
       setDxfData(dxf);
       setLoading(false);
+
+      // Count internal lines (annotation line types like CENTER, HIDDEN, etc.)
+      if (dxf.entities) {
+        const internalCount = dxf.entities.filter((entity: any) =>
+          isAnnotationLineType(entity.lineType)
+        ).length;
+        setInternalLinesCount(internalCount);
+      }
 
       // Calculate metadata (cutLength, pierceCount, etc.)
       if (fileId && dxf.entities) {
@@ -160,9 +186,10 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
 
         case 'ARC':
           // Arcs are open unless they form a complete circle
+          // NOTE: dxf-parser outputs angles in RADIANS
           if (entity.startAngle !== undefined && entity.endAngle !== undefined) {
             const angleDiff = Math.abs(entity.endAngle - entity.startAngle);
-            if (angleDiff < 359) {
+            if (angleDiff < (2 * Math.PI - 0.02)) { // ~358° in radians
               hasOpenContours = true;
             }
           }
@@ -250,6 +277,105 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     return length * 1.15;
   };
 
+  /**
+   * Minimum bounding-box dimension (mm) for a real cutting entity.
+   * Anything smaller is a text glyph / dimension marker from SolidWorks/AutoCAD.
+   */
+  const MIN_REAL_ENTITY_DIM = 15; // mm
+
+  /**
+   * Get the bounding-box max dimension of a single entity.
+   * Returns 0 for unsupported types.
+   */
+  const entityMaxDimension = (entity: any): number => {
+    switch (entity.type) {
+      case 'LINE': {
+        if (!entity.vertices || entity.vertices.length < 2) return 0;
+        const dx = Math.abs(entity.vertices[1].x - entity.vertices[0].x);
+        const dy = Math.abs(entity.vertices[1].y - entity.vertices[0].y);
+        return Math.sqrt(dx * dx + dy * dy); // use length, not max(w,h)
+      }
+      case 'CIRCLE':
+        return entity.radius ? entity.radius * 2 : 0;
+      case 'ARC':
+        return entity.radius ? entity.radius * 2 : 0;
+      case 'ELLIPSE': {
+        if (!entity.majorAxisEndPoint) return 0;
+        const major = Math.sqrt(
+          entity.majorAxisEndPoint.x ** 2 + entity.majorAxisEndPoint.y ** 2
+        );
+        return major * 2;
+      }
+      case 'LWPOLYLINE':
+      case 'POLYLINE': {
+        if (!entity.vertices || entity.vertices.length === 0) return 0;
+        const xs = entity.vertices.map((v: any) => v.x);
+        const ys = entity.vertices.map((v: any) => v.y);
+        const w = Math.max(...xs) - Math.min(...xs);
+        const h = Math.max(...ys) - Math.min(...ys);
+        return Math.max(w, h);
+      }
+      case 'SPLINE': {
+        const pts = entity.controlPoints || entity.fitPoints;
+        if (!pts || pts.length === 0) return 0;
+        const xs = pts.map((v: any) => v.x);
+        const ys = pts.map((v: any) => v.y);
+        const w = Math.max(...xs) - Math.min(...xs);
+        const h = Math.max(...ys) - Math.min(...ys);
+        return Math.max(w, h);
+      }
+      default:
+        return 0;
+    }
+  };
+
+  /**
+   * Check if entity is self-contained closed (CIRCLE, closed POLYLINE, full ELLIPSE).
+   * Small self-contained closed entities are almost certainly text glyphs.
+   */
+  const isSelfContainedClosed = (entity: any): boolean => {
+    if (entity.type === 'CIRCLE') return true;
+    if ((entity.type === 'LWPOLYLINE' || entity.type === 'POLYLINE') && entity.shape) return true;
+    if (entity.type === 'ELLIPSE') {
+      const isFullEllipse = entity.startAngle === undefined || entity.endAngle === undefined ||
+        Math.abs(entity.endAngle - entity.startAngle) >= 2 * Math.PI - 0.01;
+      return isFullEllipse;
+    }
+    return false;
+  };
+
+  /**
+   * Approximate the perimeter of an ellipse (Ramanujan's formula).
+   * P ≈ π [ 3(a+b) - √((3a+b)(a+3b)) ]
+   */
+  const ellipsePerimeter = (a: number, b: number): number => {
+    return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
+  };
+
+  /**
+   * Approximate the arc length of an elliptical arc via numeric integration.
+   * Uses Simpson's rule with 64 segments.
+   */
+  const ellipseArcLength = (a: number, b: number, t0: number, t1: number): number => {
+    // ds/dt = √( (a·sin t)² + (b·cos t)² )
+    const N = 64;
+    let t = t1 - t0;
+    if (t < 0) t += 2 * Math.PI;
+    const h = t / N;
+    const f = (theta: number) => {
+      const st = Math.sin(theta);
+      const ct = Math.cos(theta);
+      return Math.sqrt((a * st) ** 2 + (b * ct) ** 2);
+    };
+    // Simpson's 1/3 rule
+    let sum = f(t0) + f(t0 + t);
+    for (let i = 1; i < N; i++) {
+      const ti = t0 + i * h;
+      sum += (i % 2 === 0 ? 2 : 4) * f(ti);
+    }
+    return (h / 3) * sum;
+  };
+
   const calculateMetadata = (entities: any[]) => {
     let totalCutLength = 0;
     let pierceCount = 0;
@@ -257,21 +383,108 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
+    let filteredCount = 0;
 
+    // --- Pre-filter: collect endpoints of large open entities for connectivity check ---
+    const largeEndpoints: Array<{ x: number; y: number }> = [];
+    for (const entity of entities) {
+      // Skip annotation line types
+      if (isAnnotationLineType(entity.lineType)) continue;
+
+      const maxDim = entityMaxDimension(entity);
+      if (maxDim < MIN_REAL_ENTITY_DIM) continue;
+      if (isSelfContainedClosed(entity)) continue; // closed large entities have no open endpoints
+
+      // Collect endpoints of large open entities
+      if (entity.type === 'LINE' && entity.vertices?.length >= 2) {
+        largeEndpoints.push(entity.vertices[0], entity.vertices[1]);
+      } else if (entity.type === 'ARC' && entity.center && entity.radius != null) {
+        largeEndpoints.push(
+          {
+            x: entity.center.x + entity.radius * Math.cos(entity.startAngle),
+            y: entity.center.y + entity.radius * Math.sin(entity.startAngle),
+          },
+          {
+            x: entity.center.x + entity.radius * Math.cos(entity.endAngle),
+            y: entity.center.y + entity.radius * Math.sin(entity.endAngle),
+          }
+        );
+      } else if (entity.type === 'ELLIPSE' && entity.center && entity.majorAxisEndPoint) {
+        // Elliptical arc endpoints (parametric)
+        const major = Math.sqrt(entity.majorAxisEndPoint.x ** 2 + entity.majorAxisEndPoint.y ** 2);
+        const minor = major * (entity.axisRatio || 1);
+        const rot = Math.atan2(entity.majorAxisEndPoint.y, entity.majorAxisEndPoint.x);
+        for (const t of [entity.startAngle ?? 0, entity.endAngle ?? 2 * Math.PI]) {
+          const lx = major * Math.cos(t);
+          const ly = minor * Math.sin(t);
+          largeEndpoints.push({
+            x: entity.center.x + lx * Math.cos(rot) - ly * Math.sin(rot),
+            y: entity.center.y + lx * Math.sin(rot) + ly * Math.cos(rot),
+          });
+        }
+      }
+    }
+
+    // --- Main pass: calculate cut length, pierce count, and bounds ---
     entities.forEach((entity: any) => {
-      // Pierce count: each closed contour = 1 pierce
-      // CIRCLE always = 1 pierce
-      // Closed POLYLINE = 1 pierce
-      // Open entities = 0 pierce (will be connected to closed contour)
+      // 1) Skip annotation line types (CENTER, HIDDEN, PHANTOM, etc.)
+      if (isAnnotationLineType(entity.lineType)) {
+        filteredCount++;
+        return;
+      }
 
-      const isClosed = entity.shape || entity.type === 'CIRCLE' ||
-        (entity.type === 'LWPOLYLINE' && entity.shape) ||
-        (entity.type === 'POLYLINE' && entity.shape);
+      // 2) Text glyph filter: skip entities too small to be real cutting geometry
+      const maxDim = entityMaxDimension(entity);
+      if (maxDim > 0 && maxDim < MIN_REAL_ENTITY_DIM) {
+        // Small self-contained closed entity → text glyph → skip
+        if (isSelfContainedClosed(entity)) {
+          filteredCount++;
+          return;
+        }
 
-      if (isClosed) {
+        // Small open entity → check if connected to large geometry
+        let connected = false;
+        let ep1: { x: number; y: number } | null = null;
+        let ep2: { x: number; y: number } | null = null;
+
+        if (entity.type === 'LINE' && entity.vertices?.length >= 2) {
+          ep1 = entity.vertices[0];
+          ep2 = entity.vertices[1];
+        } else if (entity.type === 'ARC' && entity.center && entity.radius != null) {
+          ep1 = {
+            x: entity.center.x + entity.radius * Math.cos(entity.startAngle),
+            y: entity.center.y + entity.radius * Math.sin(entity.startAngle),
+          };
+          ep2 = {
+            x: entity.center.x + entity.radius * Math.cos(entity.endAngle),
+            y: entity.center.y + entity.radius * Math.sin(entity.endAngle),
+          };
+        }
+
+        if (ep1 && ep2) {
+          for (const lp of largeEndpoints) {
+            const d1 = Math.sqrt((lp.x - ep1.x) ** 2 + (lp.y - ep1.y) ** 2);
+            const d2 = Math.sqrt((lp.x - ep2.x) ** 2 + (lp.y - ep2.y) ** 2);
+            if (d1 < 1.0 || d2 < 1.0) {
+              connected = true;
+              break;
+            }
+          }
+        }
+
+        if (!connected) {
+          filteredCount++;
+          return; // isolated small entity → text glyph → skip
+        }
+        // connected small entity → keep (part of a real contour)
+      }
+
+      // 3) Pierce count: each self-contained closed entity = 1 pierce
+      if (isSelfContainedClosed(entity)) {
         pierceCount++;
       }
 
+      // 4) Calculate cut length and bounds per entity type
       switch (entity.type) {
         case 'LINE':
           if (entity.vertices && entity.vertices.length >= 2) {
@@ -292,7 +505,7 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
 
         case 'CIRCLE':
           if (entity.center && entity.radius) {
-            // Circumference = 2 * π * r
+            // Circumference = 2 * pi * r
             totalCutLength += 2 * Math.PI * entity.radius;
 
             // Update bounds
@@ -305,17 +518,54 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
 
         case 'ARC':
           if (entity.center && entity.radius && entity.startAngle !== undefined && entity.endAngle !== undefined) {
-            // Arc length = radius * angle (in radians)
+            // Arc length = radius * angle
+            // NOTE: dxf-parser outputs angles in RADIANS (already converted from DXF degrees)
             let angleDiff = entity.endAngle - entity.startAngle;
-            if (angleDiff < 0) angleDiff += 360;
-            const angleRad = (angleDiff * Math.PI) / 180;
-            totalCutLength += entity.radius * angleRad;
+            if (angleDiff < 0) angleDiff += 2 * Math.PI;
+            totalCutLength += entity.radius * angleDiff;
 
             // Update bounds (simplified - use full circle bounds)
             minX = Math.min(minX, entity.center.x - entity.radius);
             maxX = Math.max(maxX, entity.center.x + entity.radius);
             minY = Math.min(minY, entity.center.y - entity.radius);
             maxY = Math.max(maxY, entity.center.y + entity.radius);
+          }
+          break;
+
+        case 'ELLIPSE':
+          if (entity.center && entity.majorAxisEndPoint) {
+            const { center, majorAxisEndPoint, axisRatio, startAngle, endAngle } = entity;
+            const majorRadius = Math.sqrt(majorAxisEndPoint.x ** 2 + majorAxisEndPoint.y ** 2);
+            const minorRadius = majorRadius * (axisRatio || 1);
+
+            // Determine if full or partial ellipse
+            const isFullEllipse = startAngle === undefined || endAngle === undefined ||
+              Math.abs(endAngle - startAngle) >= 2 * Math.PI - 0.01;
+
+            if (isFullEllipse) {
+              // Full ellipse perimeter (Ramanujan approximation, ~0.02% error)
+              totalCutLength += ellipsePerimeter(majorRadius, minorRadius);
+            } else {
+              // Elliptical arc length (numeric integration)
+              totalCutLength += ellipseArcLength(majorRadius, minorRadius, startAngle, endAngle);
+            }
+
+            // Update bounds (approximate with full ellipse extent)
+            // Accurate bounds need rotation, but this is sufficient for bounding box
+            const rotation = Math.atan2(majorAxisEndPoint.y, majorAxisEndPoint.x);
+            // Sample ellipse boundary at several angles for tighter bounds
+            const N_SAMPLES = 32;
+            for (let i = 0; i <= N_SAMPLES; i++) {
+              const t = (i / N_SAMPLES) * 2 * Math.PI;
+              const lx = majorRadius * Math.cos(t);
+              const ly = minorRadius * Math.sin(t);
+              const wx = center.x + lx * Math.cos(rotation) - ly * Math.sin(rotation);
+              const wy = center.y + lx * Math.sin(rotation) + ly * Math.cos(rotation);
+              minX = Math.min(minX, wx);
+              maxX = Math.max(maxX, wx);
+              minY = Math.min(minY, wy);
+              maxY = Math.max(maxY, wy);
+            }
           }
           break;
 
@@ -372,6 +622,10 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
           break;
       }
     });
+
+    if (filteredCount > 0) {
+      console.log(`calculateMetadata: filtered out ${filteredCount} entities (text glyphs / annotations)`);
+    }
 
     // Calculate dimensions and area
     const width = isFinite(maxX) ? maxX - minX : 0;
@@ -480,6 +734,10 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     ctx.lineWidth = 1 / finalScale;
 
     dxf.entities.forEach((entity: any) => {
+      // Skip internal lines (annotation line types) if hideInternalLines is enabled
+      if (hideInternalLines && isAnnotationLineType(entity.lineType)) {
+        return;
+      }
       drawEntity(ctx, entity, finalScale);
     });
 
@@ -518,9 +776,10 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
           case 'ARC':
             if (entity.center && entity.radius) {
               // Calculate actual arc bounds
+              // NOTE: dxf-parser outputs angles in RADIANS (already converted)
               const { center, radius, startAngle, endAngle } = entity;
-              const start = (startAngle * Math.PI) / 180;
-              const end = (endAngle * Math.PI) / 180;
+              const start = startAngle;
+              const end = endAngle;
 
               // Check if arc crosses quadrant boundaries
               updateBounds(center.x + radius * Math.cos(start), center.y + radius * Math.sin(start));
@@ -637,18 +896,40 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
           if (entity.center && entity.radius) {
             ctx.beginPath();
             ctx.arc(entity.center.x, entity.center.y, entity.radius, 0, Math.PI * 2);
-            ctx.fill();
             ctx.stroke();
           }
           break;
 
         case 'ARC':
           if (entity.center && entity.radius && entity.startAngle !== undefined && entity.endAngle !== undefined) {
+            // Draw arc as polyline to avoid canvas arc() direction issues with Y-flip
+            // NOTE: dxf-parser outputs angles in RADIANS (already converted from DXF degrees)
+            const { center, radius } = entity;
+            let startRad = entity.startAngle;
+            let endRad = entity.endAngle;
+
+            // Calculate sweep angle in radians (DXF arcs are always CCW)
+            let sweepRad = endRad - startRad;
+            if (sweepRad <= 0) sweepRad += 2 * Math.PI; // Handle wrap-around
+
+            // Generate points along the arc
+            const sweepDeg = sweepRad * 180 / Math.PI;
+            const segments = Math.max(16, Math.ceil(sweepDeg / 5)); // At least 16 segments, ~5° per segment
             ctx.beginPath();
-            // Convert degrees to radians
-            const startAngle = (entity.startAngle * Math.PI) / 180;
-            const endAngle = (entity.endAngle * Math.PI) / 180;
-            ctx.arc(entity.center.x, entity.center.y, entity.radius, startAngle, endAngle);
+
+            for (let i = 0; i <= segments; i++) {
+              const t = i / segments;
+              const angleRad = startRad + t * sweepRad;
+              const x = center.x + radius * Math.cos(angleRad);
+              const y = center.y + radius * Math.sin(angleRad);
+
+              if (i === 0) {
+                ctx.moveTo(x, y);
+              } else {
+                ctx.lineTo(x, y);
+              }
+            }
+
             ctx.stroke();
           }
           break;
@@ -980,23 +1261,60 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
         />
       </Box>
       {dxfData && (
-        <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Box sx={{ display: 'flex', gap: 2, fontSize: '0.875rem', color: 'text.secondary' }}>
-            <Typography variant="caption">
-              Entities: {dxfData.entities?.length || 0}
-            </Typography>
-            <Typography variant="caption">
-              Layers: {Object.keys(dxfData.tables?.layer?.layers || {}).length}
-            </Typography>
-            <Typography variant="caption">
-              Zoom: {(viewport.scale * 100).toFixed(0)}%
-            </Typography>
+        <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+          {/* Hide Internal Lines Toggle */}
+          {internalLinesCount > 0 && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={hideInternalLines}
+                    onChange={(e) => setHideInternalLines(e.target.checked)}
+                    size="small"
+                  />
+                }
+                label={
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <VisibilityOffIcon fontSize="small" sx={{ color: 'action.active' }} />
+                    <Typography variant="caption">
+                      Hide internal lines
+                    </Typography>
+                    <Chip
+                      label={internalLinesCount}
+                      size="small"
+                      color={hideInternalLines ? 'default' : 'warning'}
+                      variant="outlined"
+                      sx={{ height: 18, '& .MuiChip-label': { px: 0.75, fontSize: '0.7rem' } }}
+                    />
+                  </Box>
+                }
+                sx={{ m: 0 }}
+              />
+            </Box>
+          )}
+
+          {/* Stats row */}
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Box sx={{ display: 'flex', gap: 2, fontSize: '0.875rem', color: 'text.secondary' }}>
+              <Typography variant="caption">
+                {t.editor.entities}: {dxfData.entities?.length || 0}
+                {hideInternalLines && internalLinesCount > 0 && (
+                  <span style={{ color: '#666' }}> ({dxfData.entities.length - internalLinesCount} visible)</span>
+                )}
+              </Typography>
+              <Typography variant="caption">
+                Layers: {Object.keys(dxfData.tables?.layer?.layers || {}).length}
+              </Typography>
+              <Typography variant="caption">
+                {t.editor.zoom}: {(viewport.scale * 100).toFixed(0)}%
+              </Typography>
+            </Box>
+            <Tooltip title={t.editor.zoomToFit}>
+              <IconButton size="small" onClick={handleResetView}>
+                <RestartAltIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           </Box>
-          <Tooltip title="Reset View">
-            <IconButton size="small" onClick={handleResetView}>
-              <RestartAltIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
         </Box>
       )}
     </Box>

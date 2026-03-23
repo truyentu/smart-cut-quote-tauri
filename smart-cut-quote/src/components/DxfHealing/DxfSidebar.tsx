@@ -16,8 +16,10 @@ import {
   Chip,
 } from '@mui/material';
 import { useDxfHealingStore } from '../../stores/dxfHealingStore';
+import { useI18n } from '../../i18n';
 
 export default function DxfSidebar() {
+  const { t } = useI18n();
   const entities = useDxfHealingStore(state => state.entities);
   const selectedEntityIds = useDxfHealingStore(state => state.selectedEntityIds);
   const visibleLayers = useDxfHealingStore(state => state.visibleLayers);
@@ -78,7 +80,7 @@ export default function DxfSidebar() {
       {/* Entity List Panel */}
       <Paper sx={{ flexGrow: 1, p: 2, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
         <Typography variant="subtitle2" gutterBottom>
-          Entities ({visibleEntities.length} / {entities.length})
+          {t.editor.entities} ({visibleEntities.length} / {entities.length})
         </Typography>
         <Box sx={{ flexGrow: 1, overflow: 'auto' }}>
           <List dense>
@@ -102,8 +104,8 @@ export default function DxfSidebar() {
                       primary={`${entity.type} - ${entity.layer}`}
                       secondary={
                         entity.metadata.closed
-                          ? `Closed • ${entity.metadata.length.toFixed(1)}mm`
-                          : `Open • ${entity.metadata.length.toFixed(1)}mm`
+                          ? `${t.validation.closedContour} • ${entity.metadata.length.toFixed(1)}mm`
+                          : `${t.validation.openContour} • ${entity.metadata.length.toFixed(1)}mm`
                       }
                     />
                   </ListItemButton>
@@ -140,7 +142,7 @@ export default function DxfSidebar() {
               </Box>
             )}
             <Box>
-              <strong>Closed:</strong> {selectedEntity.metadata.closed ? 'Yes' : 'No'}
+              <strong>Closed:</strong> {selectedEntity.metadata.closed ? t.common.yes : t.common.no}
             </Box>
           </Box>
         </Paper>
