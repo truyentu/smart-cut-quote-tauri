@@ -78,7 +78,7 @@ export default function FileUpload() {
       if (multiPartCount > 0) {
         setSnackbar({
           open: true,
-          message: `Detected ${multiPartCount} multi-part file(s), split into ${totalPartsCreated} separate parts`,
+          message: t.upload.multiPartDetected,
         });
         // Auto-enable Split Preview for multi-part files
         setShowSplitPreview(true);
@@ -285,7 +285,7 @@ export default function FileUpload() {
                     variant="caption"
                     sx={{ ml: 1, color: 'primary.main' }}
                   >
-                    (Part {(selectedFile.partIndex ?? 0) + 1} from multi-part DXF)
+                    ({t.upload.partFromMultiPart.replace('{partNumber}', String((selectedFile.partIndex ?? 0) + 1))})
                   </Typography>
                 )}
               </Typography>
@@ -366,8 +366,8 @@ export default function FileUpload() {
               ) : (
                 <Typography variant="body1" color="text.secondary">
                   {files.length === 0
-                    ? 'Upload or drag & drop DXF files to preview'
-                    : 'Select a file from the list to preview'}
+                    ? t.upload.noFiles
+                    : t.upload.selectFileToPreview}
                 </Typography>
               )}
             </Box>

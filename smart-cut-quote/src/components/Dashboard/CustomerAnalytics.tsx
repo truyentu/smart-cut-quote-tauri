@@ -116,7 +116,7 @@ export default function CustomerAnalytics() {
     <Card sx={{ height: '100%', width: '100%' }}>
       <CardContent>
         <Typography variant="h6" gutterBottom>
-          Customer Analytics
+          {t.dashboard.customerAnalytics}
         </Typography>
 
         {/* Phone Search */}
@@ -127,7 +127,7 @@ export default function CustomerAnalytics() {
             getOptionLabel={(option) =>
               typeof option === 'string'
                 ? option
-                : `${option.phone} - ${option.name} (${option.company || 'No company'})`
+                : `${option.phone} - ${option.name} (${option.company || t.dashboard.noCompany})`
             }
             loading={searchLoading}
             value={selectedClient}
@@ -144,7 +144,7 @@ export default function CustomerAnalytics() {
             renderInput={(params) => (
               <TextField
                 {...params}
-                placeholder="Search by phone number..."
+                placeholder={t.dashboard.searchByPhone}
                 InputProps={{
                   ...params.InputProps,
                   startAdornment: (
@@ -168,7 +168,7 @@ export default function CustomerAnalytics() {
                     {option.phone} - {option.name}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {option.company || 'No company'} • {option.totalQuotes} quotes
+                    {option.company || t.dashboard.noCompany} • {t.dashboard.quotesCount.replace('{count}', String(option.totalQuotes))}
                   </Typography>
                 </Box>
               </li>
@@ -205,7 +205,7 @@ export default function CustomerAnalytics() {
         {/* No Client Selected */}
         {!selectedClient && !loading && (
           <Alert severity="info">
-            Search for a customer by phone number to view their analytics
+            {t.dashboard.searchCustomerHint}
           </Alert>
         )}
 
@@ -222,7 +222,7 @@ export default function CustomerAnalytics() {
                     {analytics.quotes.total}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Total Quotes
+                    {t.dashboard.totalQuotes}
                   </Typography>
                 </Paper>
               </Grid>
@@ -235,7 +235,7 @@ export default function CustomerAnalytics() {
                     {analytics.quotes.accepted}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Accepted ({analytics.financial.conversionRate.toFixed(1)}%)
+                    {t.dashboard.statusAccepted} ({analytics.financial.conversionRate.toFixed(1)}%)
                   </Typography>
                 </Paper>
               </Grid>
@@ -247,7 +247,7 @@ export default function CustomerAnalytics() {
                     {analytics.quotes.rejected}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Rejected
+                    {t.dashboard.statusRejected}
                   </Typography>
                 </Paper>
               </Grid>
@@ -259,7 +259,7 @@ export default function CustomerAnalytics() {
                     {analytics.quotes.completed}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Completed
+                    {t.dashboard.statusCompleted}
                   </Typography>
                 </Paper>
               </Grid>
@@ -273,7 +273,7 @@ export default function CustomerAnalytics() {
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
                     <AttachMoneyIcon color="success" sx={{ mr: 1 }} />
                     <Typography variant="body2" color="text.secondary">
-                      Completed Revenue
+                      {t.dashboard.completedRevenue}
                     </Typography>
                   </Box>
                   <Typography variant="h5" fontWeight={600} color="success.main">
@@ -288,7 +288,7 @@ export default function CustomerAnalytics() {
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
                     <TrendingUpIcon color="warning" sx={{ mr: 1 }} />
                     <Typography variant="body2" color="text.secondary">
-                      In Production
+                      {t.dashboard.inProduction}
                     </Typography>
                   </Box>
                   <Typography variant="h5" fontWeight={600} color="warning.main">
@@ -303,7 +303,7 @@ export default function CustomerAnalytics() {
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
                     <AttachMoneyIcon color="primary" sx={{ mr: 1 }} />
                     <Typography variant="body2" color="text.secondary">
-                      Avg Order Value
+                      {t.dashboard.avgOrderValue}
                     </Typography>
                   </Box>
                   <Typography variant="h5" fontWeight={600} color="primary.main">
@@ -317,15 +317,15 @@ export default function CustomerAnalytics() {
             {analytics.timeline.length > 0 && (
               <Paper sx={{ p: 2 }}>
                 <Typography variant="subtitle2" gutterBottom>
-                  Monthly Trend
+                  {t.dashboard.monthlyTrend}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {analytics.timeline.length} months of data available
+                  {t.dashboard.monthsOfData.replace('{count}', String(analytics.timeline.length))}
                 </Typography>
                 {/* TODO: Add chart visualization (recharts, chart.js, etc.) */}
                 <Box sx={{ mt: 2, p: 2, bgcolor: 'background.default', borderRadius: 1 }}>
                   <Typography variant="caption" color="text.secondary" align="center" display="block">
-                    Chart visualization coming soon
+                    {t.dashboard.chartComingSoon}
                   </Typography>
                 </Box>
               </Paper>
@@ -336,7 +336,7 @@ export default function CustomerAnalytics() {
         {/* No Data */}
         {selectedClient && !loading && !analytics && (
           <Alert severity="warning">
-            No analytics data found for this customer
+            {t.dashboard.noAnalyticsData}
           </Alert>
         )}
       </CardContent>

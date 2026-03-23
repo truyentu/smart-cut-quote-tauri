@@ -145,7 +145,7 @@ export default function TasksList() {
       setTasks(loadedTasks);
     } catch (err) {
       console.error('Failed to load tasks:', err);
-      setError('Failed to load tasks. Please try again.');
+      setError(t.tasks.errorLoadTasks);
     } finally {
       setLoading(false);
     }
@@ -172,13 +172,13 @@ export default function TasksList() {
 
     if (dueDate < today) {
       const daysOverdue = Math.floor((today.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
-      return `Overdue ${daysOverdue}d`;
+      return `${t.tasks.overdue} ${daysOverdue}d`;
     } else if (dueDate.getTime() === today.getTime()) {
-      return 'Due today';
+      return t.tasks.dueToday;
     } else if (dueDate.getTime() === tomorrow.getTime()) {
-      return 'Due tomorrow';
+      return t.tasks.dueTomorrow;
     } else {
-      return `Due ${dueDate.toLocaleDateString()}`;
+      return `${t.tasks.dueOn} ${dueDate.toLocaleDateString()}`;
     }
   };
 
@@ -189,7 +189,7 @@ export default function TasksList() {
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
     } catch (err) {
       console.error('Failed to complete task:', err);
-      setError('Failed to complete task. Please try again.');
+      setError(t.tasks.errorCompleteTask);
     }
   };
 
@@ -227,7 +227,7 @@ export default function TasksList() {
       handleCloseDialog();
     } catch (err) {
       console.error('Failed to create task:', err);
-      setError('Failed to create task. Please try again.');
+      setError(t.tasks.errorCreateTask);
     }
   };
 
@@ -261,7 +261,7 @@ export default function TasksList() {
       handleCloseEditDialog();
     } catch (err) {
       console.error('Failed to update task:', err);
-      setError('Failed to update task. Please try again.');
+      setError(t.tasks.errorUpdateTask);
     }
   };
 
@@ -286,7 +286,7 @@ export default function TasksList() {
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
             <Typography variant="h6">{t.tasks.title} ({filteredTasks.length})</Typography>
             <Stack direction="row" spacing={1}>
-              <Tooltip title="Toggle filters">
+              <Tooltip title={t.tasks.toggleFilters}>
                 <IconButton
                   size="small"
                   onClick={() => setShowFilters(!showFilters)}
@@ -324,7 +324,7 @@ export default function TasksList() {
           {/* Search bar */}
           <TextField
             size="small"
-            placeholder="Search tasks..."
+            placeholder={t.tasks.searchPlaceholder}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             InputProps={{
@@ -352,13 +352,13 @@ export default function TasksList() {
                   </Select>
                 </FormControl>
                 <FormControl size="small" fullWidth>
-                  <InputLabel>Category</InputLabel>
+                  <InputLabel>{t.tasks.category}</InputLabel>
                   <Select
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value as TaskCategory | 'all')}
-                    label="Category"
+                    label={t.tasks.category}
                   >
-                    <MenuItem value="all">All Categories</MenuItem>
+                    <MenuItem value="all">{t.tasks.allCategories}</MenuItem>
                     <MenuItem value="follow_up">{t.tasks.categoryFollowUp}</MenuItem>
                     <MenuItem value="production">{t.tasks.categoryProduction}</MenuItem>
                     <MenuItem value="client_relation">{t.tasks.categoryClientRelation}</MenuItem>
@@ -368,7 +368,7 @@ export default function TasksList() {
                 </FormControl>
                 {activeFiltersCount > 0 && (
                   <Button size="small" onClick={handleClearFilters} variant="text">
-                    Clear Filters
+                    {t.tasks.clearFilters}
                   </Button>
                 )}
               </Stack>
@@ -390,7 +390,7 @@ export default function TasksList() {
               <Typography variant="body2" color="text.secondary">
                 {tasks.length === 0
                   ? t.tasks.emptyState
-                  : 'No tasks match your filters.'}
+                  : t.tasks.noMatchFilter}
               </Typography>
             </Box>
           ) : (
@@ -441,7 +441,7 @@ export default function TasksList() {
                           )}
                           {task.quoteNumber && (
                             <Chip
-                              label={`Quote: ${task.quoteNumber}`}
+                              label={`${t.tasks.quote} ${task.quoteNumber}`}
                               size="small"
                               variant="outlined"
                               sx={{ height: 20, fontSize: '0.7rem' }}
@@ -510,11 +510,11 @@ export default function TasksList() {
                 </Select>
               </FormControl>
               <FormControl fullWidth>
-                <InputLabel>Category</InputLabel>
+                <InputLabel>{t.tasks.category}</InputLabel>
                 <Select
                   value={newTask.category}
                   onChange={(e) => setNewTask({ ...newTask, category: e.target.value as TaskCategory })}
-                  label="Category"
+                  label={t.tasks.category}
                 >
                   <MenuItem value="follow_up">{t.tasks.categoryFollowUp}</MenuItem>
                   <MenuItem value="production">{t.tasks.categoryProduction}</MenuItem>
@@ -536,7 +536,7 @@ export default function TasksList() {
             />
             {currentQuoteId && currentQuoteNumber && (
               <Alert severity="info" sx={{ mt: 1 }}>
-                This task will be linked to Quote: {currentQuoteNumber}
+                {t.tasks.taskLinkedToQuote} {currentQuoteNumber}
                 {client && ` (${client.name})`}
               </Alert>
             )}
@@ -589,13 +589,13 @@ export default function TasksList() {
                   </Select>
                 </FormControl>
                 <FormControl fullWidth>
-                  <InputLabel>Category</InputLabel>
+                  <InputLabel>{t.tasks.category}</InputLabel>
                   <Select
                     value={editingTask.category}
                     onChange={(e) =>
                       setEditingTask({ ...editingTask, category: e.target.value as TaskCategory })
                     }
-                    label="Category"
+                    label={t.tasks.category}
                   >
                     <MenuItem value="follow_up">{t.tasks.categoryFollowUp}</MenuItem>
                     <MenuItem value="production">{t.tasks.categoryProduction}</MenuItem>
@@ -621,10 +621,10 @@ export default function TasksList() {
                 InputLabelProps={{ shrink: true }}
               />
               {editingTask.quoteNumber && (
-                <Alert severity="info">Linked to Quote: {editingTask.quoteNumber}</Alert>
+                <Alert severity="info">{t.tasks.linkedToQuote} {editingTask.quoteNumber}</Alert>
               )}
               {editingTask.clientName && (
-                <Alert severity="info">Client: {editingTask.clientName}</Alert>
+                <Alert severity="info">{t.tasks.client} {editingTask.clientName}</Alert>
               )}
             </Box>
           )}

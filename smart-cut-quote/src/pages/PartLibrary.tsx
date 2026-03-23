@@ -166,7 +166,7 @@ export default function PartLibrary() {
       const selectedFiles = files.filter((f) => f.selected !== false);
 
       if (selectedFiles.length === 0) {
-        setCalculationError('No files selected. Please select files to nest and calculate costs.');
+        setCalculationError(t.partLibrary.noFilesSelected);
         setIsCalculating(false);
         return;
       }
@@ -419,7 +419,7 @@ export default function PartLibrary() {
           displayEmpty
         >
           <MenuItem value="">
-            <em>Select Machine</em>
+            <em>{t.partLibrary.selectMachine}</em>
           </MenuItem>
           {machines.map((machine) => (
             <MenuItem key={machine.id} value={machine.id}>
@@ -447,7 +447,7 @@ export default function PartLibrary() {
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, width: '100%', py: 0.5, px: 0.5 }}>
         {/* Group Select */}
         <FormControl fullWidth size="small">
-          <InputLabel>Group</InputLabel>
+          <InputLabel>{t.partLibrary.group}</InputLabel>
           <Select
             value={file.materialGroup || ''}
             onChange={(e: SelectChangeEvent) => {
@@ -457,10 +457,10 @@ export default function PartLibrary() {
                 materialThickness: undefined,
               });
             }}
-            label="Group"
+            label={t.partLibrary.group}
           >
             <MenuItem value="">
-              <em>Select Group</em>
+              <em>{t.partLibrary.selectGroup}</em>
             </MenuItem>
             {groups.map((group) => (
               <MenuItem key={group} value={group}>
@@ -472,7 +472,7 @@ export default function PartLibrary() {
 
         {/* Grade Select */}
         <FormControl fullWidth size="small" disabled={!file.materialGroup}>
-          <InputLabel>Grade</InputLabel>
+          <InputLabel>{t.partLibrary.grade}</InputLabel>
           <Select
             value={file.materialGrade || ''}
             onChange={(e: SelectChangeEvent) => {
@@ -481,10 +481,10 @@ export default function PartLibrary() {
                 materialThickness: undefined,
               });
             }}
-            label="Grade"
+            label={t.partLibrary.grade}
           >
             <MenuItem value="">
-              <em>Select Grade</em>
+              <em>{t.partLibrary.selectGrade}</em>
             </MenuItem>
             {grades.map((grade) => (
               <MenuItem key={grade} value={grade}>
@@ -496,7 +496,7 @@ export default function PartLibrary() {
 
         {/* Thickness Select */}
         <FormControl fullWidth size="small" disabled={!file.materialGrade}>
-          <InputLabel>Thickness</InputLabel>
+          <InputLabel>{t.partLibrary.thickness}</InputLabel>
           <Select
             value={file.materialThickness?.toString() || ''}
             onChange={(e: SelectChangeEvent) => {
@@ -524,10 +524,10 @@ export default function PartLibrary() {
                 }
               }
             }}
-            label="Thickness"
+            label={t.partLibrary.thickness}
           >
             <MenuItem value="">
-              <em>Select Thickness</em>
+              <em>{t.partLibrary.selectThickness}</em>
             </MenuItem>
             {thicknesses.map((thickness) => (
               <MenuItem key={thickness} value={thickness.toString()}>
@@ -588,7 +588,7 @@ export default function PartLibrary() {
             })
           }
           renderInput={(params) => (
-            <TextField {...params} placeholder="Operations" variant="outlined" />
+            <TextField {...params} placeholder={t.partLibrary.operations} variant="outlined" />
           )}
           disableCloseOnSelect
         />
@@ -602,13 +602,13 @@ export default function PartLibrary() {
   const columns: GridColDef<DxfFile>[] = [
     {
       field: 'name',
-      headerName: 'Name',
+      headerName: t.partLibrary.name,
       width: 200,
       editable: false,
     },
     {
       field: 'preview',
-      headerName: 'Preview',
+      headerName: t.partLibrary.previewCol,
       width: 200,
       sortable: false,
       filterable: false,
@@ -637,7 +637,7 @@ export default function PartLibrary() {
     },
     {
       field: 'machine',
-      headerName: 'Machine',
+      headerName: t.partLibrary.machine,
       width: 200,
       sortable: false,
       renderCell: renderMachineCell,
@@ -651,14 +651,14 @@ export default function PartLibrary() {
     },
     {
       field: 'operations',
-      headerName: 'Operations',
+      headerName: t.partLibrary.operations,
       width: 200,
       sortable: false,
       renderCell: renderOperationsCell,
     },
     {
       field: 'unitFabricationCost',
-      headerName: 'Unit Fab Cost',
+      headerName: t.partLibrary.unitFabCost,
       width: 120,
       editable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
@@ -672,7 +672,7 @@ export default function PartLibrary() {
     },
     {
       field: 'totalFabricationCost',
-      headerName: 'Total Fab Cost',
+      headerName: t.partLibrary.totalFabCost,
       width: 120,
       editable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
@@ -694,7 +694,7 @@ export default function PartLibrary() {
         const file = params.row;
         return (
           <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
-            <Tooltip title="Edit DXF in CAD Editor">
+            <Tooltip title={t.partLibrary.editDxf}>
               <IconButton
                 color="primary"
                 size="small"
@@ -756,20 +756,20 @@ export default function PartLibrary() {
           </Box>
         </Box>
         <Typography variant="body2" color="text.secondary" gutterBottom>
-          Configure materials, machines, and operations for each part. Click "Run Nesting & Calculate Cost" to process batches and calculate real costs.
+          {t.partLibrary.configureHint}
         </Typography>
 
         {/* Success Message */}
         {calculationSuccess && (
           <Alert severity="success" sx={{ mt: 1 }}>
-            ✓ Nesting completed and costs calculated successfully!
+            ✓ {t.partLibrary.nestingSuccess}
           </Alert>
         )}
 
         {/* Error Message */}
         {calculationError && (
           <Alert severity="error" sx={{ mt: 1 }} onClose={() => setCalculationError(null)}>
-            Error: {calculationError}
+            {t.common.error}: {calculationError}
           </Alert>
         )}
       </Paper>
@@ -815,13 +815,13 @@ export default function PartLibrary() {
       <Paper sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Typography variant="body1">
-            <strong>Total Parts:</strong> {validFiles.length}
+            <strong>{t.partLibrary.totalParts}:</strong> {validFiles.length}
           </Typography>
           <Typography variant="body1">
-            <strong>Total Quantity:</strong> {validFiles.reduce((sum, f) => sum + (f.quantity || 0), 0)}
+            <strong>{t.partLibrary.totalQuantity}:</strong> {validFiles.reduce((sum, f) => sum + (f.quantity || 0), 0)}
           </Typography>
           <Typography variant="h6" color="primary">
-            <strong>Total Fabrication:</strong> {formatCurrency(validFiles.reduce((sum, f) => sum + (f.totalFabricationCost || 0), 0))}
+            <strong>{t.partLibrary.totalFabrication}:</strong> {formatCurrency(validFiles.reduce((sum, f) => sum + (f.totalFabricationCost || 0), 0))}
           </Typography>
         </Box>
       </Paper>
