@@ -48,6 +48,7 @@ function TabPanel({ children, value, index }: TabPanelProps) {
 }
 
 export default function PreviewDialog({ file, open, onClose }: PreviewDialogProps) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState(0);
   const [notes, setNotes] = useState('');
   const [addToReport, setAddToReport] = useState(false);
