@@ -2,13 +2,14 @@
  * Header component - Top AppBar with title and actions
  */
 
-import React from 'react';
 import { AppBar, Toolbar, Typography, IconButton, Box } from '@mui/material';
-import MenuIcon from '@mui/icons-material/Menu';
 import SaveIcon from '@mui/icons-material/Save';
 import SettingsIcon from '@mui/icons-material/Settings';
+import { useI18n } from '../../i18n';
+import LanguageToggle from './LanguageToggle';
 
 export default function Header() {
+  const { t } = useI18n();
   // TODO: Replace placeholder with actual licensed company name from settings/database
   const licensedCompanyName = '[Company Name]';
 
@@ -23,7 +24,7 @@ export default function Header() {
         {/* Licensed to company name - Center */}
         <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
           <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary' }}>
-            Licensed to:{' '}
+            {t.header.licensedTo}{' '}
           </Box>
           <Box component="span" sx={{ fontWeight: 600 }}>
             {licensedCompanyName}
@@ -31,10 +32,11 @@ export default function Header() {
         </Typography>
 
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <IconButton color="inherit" title="Save Quote">
+          <IconButton color="inherit" title={t.header.saveQuote}>
             <SaveIcon />
           </IconButton>
-          <IconButton color="inherit" title="Settings">
+          <LanguageToggle />
+          <IconButton color="inherit" title={t.header.settings}>
             <SettingsIcon />
           </IconButton>
         </Box>

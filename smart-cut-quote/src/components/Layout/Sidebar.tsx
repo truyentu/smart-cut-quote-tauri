@@ -2,7 +2,6 @@
  * Sidebar component - Navigation menu
  */
 
-import React from 'react';
 import {
   Box,
   List,
@@ -21,19 +20,21 @@ import GridOnIcon from '@mui/icons-material/GridOn';
 import SettingsIcon from '@mui/icons-material/Settings';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useQuoteStore } from '../../stores/quoteStore';
-
-const menuItems = [
-  { id: 0, label: 'Dashboard', icon: <DashboardIcon />, path: '/' },
-  { id: 1, label: 'File Upload', icon: <UploadFileIcon />, path: '/upload' },
-  { id: 2, label: 'Part Library', icon: <LibraryBooksIcon />, path: '/library' },
-  { id: 3, label: 'Nesting', icon: <GridOnIcon />, path: '/nesting' },
-  { id: 4, label: 'Settings', icon: <SettingsIcon />, path: '/settings' },
-];
+import { useI18n } from '../../i18n';
 
 export default function Sidebar() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const currentStage = useQuoteStore((state) => state.currentStage);
+
+  const menuItems = [
+    { id: 0, label: t.sidebar.dashboard, icon: <DashboardIcon />, path: '/' },
+    { id: 1, label: t.sidebar.fileUpload, icon: <UploadFileIcon />, path: '/upload' },
+    { id: 2, label: t.sidebar.partLibrary, icon: <LibraryBooksIcon />, path: '/library' },
+    { id: 3, label: t.sidebar.nesting, icon: <GridOnIcon />, path: '/nesting' },
+    { id: 4, label: t.sidebar.settings, icon: <SettingsIcon />, path: '/settings' },
+  ];
 
   const handleNavigation = (path: string, stage: number) => {
     navigate(path);
@@ -44,7 +45,7 @@ export default function Sidebar() {
       {/* Logo Box - Top Left Corner */}
       <Box
         sx={{
-          bgcolor: '#c62828',
+          bgcolor: '#9e9e9e',
           color: 'white',
           p: 2,
           display: 'flex',
@@ -55,10 +56,10 @@ export default function Sidebar() {
         }}
       >
         <Typography variant="h6" sx={{ fontWeight: 'bold', textAlign: 'center', lineHeight: 1.2 }}>
-          SmartCut
+          SmartQ
         </Typography>
         <Typography variant="caption" sx={{ fontStyle: 'italic', textAlign: 'center', mt: 0.5 }}>
-          A product of T2N Group
+          {t.sidebar.tagline}
         </Typography>
       </Box>
 

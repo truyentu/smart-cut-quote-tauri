@@ -3,10 +3,14 @@
  * Sets up routing and application layout
  */
 
+import { useMemo } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
+import { viVN, enUS } from '@mui/material/locale';
+import { viVN as dgViVN, enUS as dgEnUS } from '@mui/x-data-grid/locales';
 import CssBaseline from '@mui/material/CssBaseline';
 import AppLayout from './components/Layout/AppLayout';
+import { useI18n } from './i18n';
 
 // Import pages
 import Dashboard from './pages/Dashboard';
@@ -16,31 +20,40 @@ import PartLibrary from './pages/PartLibrary';
 import Nesting from './pages/Nesting';
 import Summary from './pages/Summary';
 import Settings from './pages/Settings';
-
-// Create MUI theme
-const theme = createTheme({
-  palette: {
-    primary: {
-      main: '#1976d2',
-    },
-    secondary: {
-      main: '#dc004e',
-    },
-  },
-  typography: {
-    fontFamily: [
-      '-apple-system',
-      'BlinkMacSystemFont',
-      '"Segoe UI"',
-      'Roboto',
-      '"Helvetica Neue"',
-      'Arial',
-      'sans-serif',
-    ].join(','),
-  },
-});
+import DxfEditorTest from './pages/DxfEditorTest';
 
 function App() {
+  const { language } = useI18n();
+
+  const theme = useMemo(
+    () =>
+      createTheme(
+        {
+          palette: {
+            primary: {
+              main: '#1976d2',
+            },
+            secondary: {
+              main: '#dc004e',
+            },
+          },
+          typography: {
+            fontFamily: [
+              '-apple-system',
+              'BlinkMacSystemFont',
+              '"Segoe UI"',
+              'Roboto',
+              '"Helvetica Neue"',
+              'Arial',
+              'sans-serif',
+            ].join(','),
+          },
+        },
+        language === 'vi' ? viVN : enUS,
+        language === 'vi' ? dgViVN : dgEnUS,
+      ),
+    [language],
+  );
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
@@ -54,6 +67,7 @@ function App() {
             <Route path="/nesting" element={<Nesting />} />
             <Route path="/summary" element={<Summary />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/dxf-editor-test" element={<DxfEditorTest />} />
           </Routes>
         </AppLayout>
       </BrowserRouter>

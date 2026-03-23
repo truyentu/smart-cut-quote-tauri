@@ -10,13 +10,7 @@ import UploadFileIcon from '@mui/icons-material/UploadFile';
 import SettingsIcon from '@mui/icons-material/Settings';
 import GridViewIcon from '@mui/icons-material/GridView';
 import DescriptionIcon from '@mui/icons-material/Description';
-
-const steps = [
-  { label: 'Upload', path: '/upload', icon: UploadFileIcon },
-  { label: 'Library', path: '/library', icon: SettingsIcon },
-  { label: 'Nesting', path: '/nesting', icon: GridViewIcon },
-  { label: 'Summary', path: '/summary', icon: DescriptionIcon },
-];
+import { useI18n } from '../../i18n';
 
 const StepperContainer = styled(Box)(({ theme }) => ({
   display: 'flex',
@@ -83,8 +77,16 @@ const Connector = styled(Box, {
 }));
 
 export default function Stepper() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
+
+  const steps = [
+    { label: t.stepper.upload, path: '/upload', icon: UploadFileIcon },
+    { label: t.stepper.library, path: '/library', icon: SettingsIcon },
+    { label: t.stepper.nesting, path: '/nesting', icon: GridViewIcon },
+    { label: t.stepper.summary, path: '/summary', icon: DescriptionIcon },
+  ];
 
   // Find current step index based on path
   const currentStepIndex = steps.findIndex((step) => step.path === location.pathname);
