@@ -25,11 +25,14 @@ import EditIcon from '@mui/icons-material/Edit';
 import BuildIcon from '@mui/icons-material/Build';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorIcon from '@mui/icons-material/Error';
+import WarningIcon from '@mui/icons-material/Warning';
+import CallSplitIcon from '@mui/icons-material/CallSplit';
 import { useQuoteStore } from '../../stores/quoteStore';
-import DxfHealingDialog from '../DxfHealing/DxfHealingDialog';
+import { DxfRepairDialog, type PartIsolationInfo } from '../dxf-editor/DxfRepairDialog';
 import { parseDxfFile } from '../../services/dxfParserService';
 import { validateEntities } from '../../services/dxfValidationService';
 import type { ValidationIssue } from '../../types/dxfHealing';
+import type { DxfFile } from '../../types/quote';
 
 interface FileListGridProps {
   selectedFileId?: string | null;
@@ -41,15 +44,20 @@ interface FileValidationStatus {
   validated: boolean;
   issues: ValidationIssue[];
   hasErrors: boolean;
+  hasDisconnectedContour: boolean;
+  disconnectedMessage?: string;
 }
 
 export default function FileListGrid({ selectedFileId, onSelectFile }: FileListGridProps) {
   const files = useQuoteStore((state) => state.files);
   const removeFile = useQuoteStore((state) => state.removeFile);
+  const updateFile = useQuoteStore((state) => state.updateFile);
+  const reparseMultiPartDxf = useQuoteStore((state) => state.reparseMultiPartDxf);
 
   const [validationStatuses, setValidationStatuses] = useState<Map<string, FileValidationStatus>>(new Map());
   const [healingDialogOpen, setHealingDialogOpen] = useState(false);
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+  const [selectedPartIsolation, setSelectedPartIsolation] = useState<PartIsolationInfo | undefined>(undefined);
 
   // Validate file when it's added
   useEffect(() => {
@@ -65,6 +73,7 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
         validated: false,
         issues: [],
         hasErrors: false,
+        hasDisconnectedContour: false,
       }));
 
       // Validate
@@ -72,12 +81,16 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
         const parsedDxf = await parseDxfFile(file.path);
         const issues = validateEntities(parsedDxf.entities);
         const hasErrors = issues.some(issue => issue.severity === 'ERROR');
+        const disconnectedIssue = issues.find(issue => issue.type === 'DISCONNECTED_CONTOUR');
+        const hasDisconnectedContour = !!disconnectedIssue;
 
         setValidationStatuses(prev => new Map(prev).set(file.id, {
           validating: false,
           validated: true,
           issues,
           hasErrors,
+          hasDisconnectedContour,
+          disconnectedMessage: disconnectedIssue?.message,
         }));
       } catch (error) {
         console.error(`Failed to validate ${file.name}:`, error);
@@ -86,6 +99,7 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
           validated: true,
           issues: [],
           hasErrors: false,
+          hasDisconnectedContour: false,
         }));
       }
     });
@@ -97,22 +111,90 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
     }
   };
 
-  const handleOpenHealing = (filePath: string, event: React.MouseEvent) => {
+  const handleOpenHealing = (file: DxfFile, event: React.MouseEvent) => {
     event.stopPropagation();
+
+    // Use original file path for multi-part files
+    const filePath = file.originalFilePath || file.path;
     setSelectedFilePath(filePath);
+
+    // Set part isolation info if this is a multi-part file
+    if (file.isFromMultiPart && file.partPolygon?.boundingBox && file.sourceContourIndices) {
+      setSelectedPartIsolation({
+        partIndex: file.partIndex ?? 0,
+        sourceContourIndices: file.sourceContourIndices,
+        boundingBox: {
+          minX: file.partPolygon.boundingBox.minX,
+          minY: file.partPolygon.boundingBox.minY,
+          maxX: file.partPolygon.boundingBox.maxX,
+          maxY: file.partPolygon.boundingBox.maxY,
+        },
+        // Phase 3: Include original entity IDs for accurate save
+        originalEntityIds: file.originalEntityIds,
+      });
+    } else {
+      setSelectedPartIsolation(undefined);
+    }
+
     setHealingDialogOpen(true);
   };
 
   const handleCloseHealing = () => {
     setHealingDialogOpen(false);
     setSelectedFilePath(null);
+    setSelectedPartIsolation(undefined);
+  };
 
-    // Re-validate the file after editing
-    if (selectedFilePath) {
-      const file = files.find(f => f.path === selectedFilePath);
+  // Handle save from DXF Repair Dialog
+  // NOTE: This is called BEFORE onClose, but due to async nature,
+  // selectedPartIsolation might be reset before this completes.
+  // So we use onSaveComplete which receives partIndex directly.
+  const handleSaveHealing = async (savedFilePath: string) => {
+    console.log('🔧 handleSaveHealing called (legacy, no partIndex):', {
+      savedFilePath,
+    });
+    // Legacy callback - does not trigger reparse for multi-part
+    // Use onSaveComplete instead
+  };
+
+  // Handle save complete with part info - this is the proper callback for multi-part DXF
+  const handleSaveComplete = async (savedFilePath: string, partIndex?: number) => {
+    console.log('🔧 handleSaveComplete called:', {
+      savedFilePath,
+      partIndex,
+      isMultiPart: partIndex !== undefined,
+    });
+
+    // Check if this was a multi-part file edit
+    if (partIndex !== undefined) {
+      // Re-parse the multi-part DXF to update all parts
+      try {
+        console.log('🔄 Calling reparseMultiPartDxf...');
+        await reparseMultiPartDxf(savedFilePath);
+        console.log('✅ Multi-part DXF re-parsed after edit');
+      } catch (error) {
+        console.error('Failed to re-parse multi-part DXF:', error);
+      }
+
+      // Clear validation statuses for all parts from this file
+      setValidationStatuses((prev) => {
+        const newMap = new Map(prev);
+        files.forEach((f) => {
+          if (f.originalFilePath === savedFilePath || f.path === savedFilePath) {
+            newMap.delete(f.id);
+          }
+        });
+        return newMap;
+      });
+    } else {
+      // Single file - increment editVersion to force thumbnail re-render
+      const file = files.find((f) => f.path === savedFilePath);
       if (file) {
+        // Increment editVersion to trigger thumbnail reload
+        updateFile(file.id, { editVersion: (file.editVersion || 0) + 1 });
+
         // Remove validation status to trigger re-validation
-        setValidationStatuses(prev => {
+        setValidationStatuses((prev) => {
           const newMap = new Map(prev);
           newMap.delete(file.id);
           return newMap;
@@ -156,6 +238,7 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
               const status = validationStatuses.get(file.id);
               const issueCount = status?.issues.length || 0;
               const hasErrors = status?.hasErrors || false;
+              const hasDisconnectedContour = status?.hasDisconnectedContour || false;
 
               return (
                 <TableRow
@@ -178,7 +261,21 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
                   </TableCell>
                   <TableCell>
                     <Box>
-                      <Typography variant="body2">{file.name}</Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Typography variant="body2">{file.name}</Typography>
+                        {file.isFromMultiPart && (
+                          <Tooltip title={`Part ${(file.partIndex ?? 0) + 1} from multi-part DXF`}>
+                            <Chip
+                              icon={<CallSplitIcon />}
+                              label={`Part ${(file.partIndex ?? 0) + 1}`}
+                              size="small"
+                              color="primary"
+                              variant="outlined"
+                              sx={{ height: 20, '& .MuiChip-label': { px: 0.5 } }}
+                            />
+                          </Tooltip>
+                        )}
+                      </Box>
                       <Typography variant="caption" color="text.secondary">
                         {file.path.length > 50 ? `...${file.path.slice(-50)}` : file.path}
                       </Typography>
@@ -199,7 +296,7 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
                       />
                     )}
 
-                    {status?.validated && !hasErrors && (
+                    {status?.validated && !hasErrors && !hasDisconnectedContour && (
                       <Chip
                         icon={<CheckCircleIcon />}
                         label="No Issues"
@@ -209,7 +306,18 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
                       />
                     )}
 
-                    {status?.validated && hasErrors && (
+                    {status?.validated && hasDisconnectedContour && (
+                      <Tooltip title={status.disconnectedMessage || 'File has open contours that cannot form a closed shape. Please fix before processing.'}>
+                        <Chip
+                          icon={<WarningIcon />}
+                          label="Open Contour"
+                          size="small"
+                          color="warning"
+                        />
+                      </Tooltip>
+                    )}
+
+                    {status?.validated && hasErrors && !hasDisconnectedContour && (
                       <Chip
                         icon={<ErrorIcon />}
                         label={`${issueCount} Issue${issueCount > 1 ? 's' : ''}`}
@@ -228,7 +336,7 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
                             color="error"
                             size="small"
                             startIcon={<BuildIcon />}
-                            onClick={(e) => handleOpenHealing(file.path, e)}
+                            onClick={(e) => handleOpenHealing(file, e)}
                             sx={{ minWidth: 'auto', px: 1 }}
                           >
                             Fix
@@ -240,7 +348,7 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
                       <Tooltip title="Edit DXF file">
                         <IconButton
                           color="primary"
-                          onClick={(e) => handleOpenHealing(file.path, e)}
+                          onClick={(e) => handleOpenHealing(file, e)}
                           size="small"
                         >
                           <EditIcon fontSize="small" />
@@ -269,12 +377,14 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
         </Table>
       </TableContainer>
 
-      {/* DXF Healing Dialog */}
-      <DxfHealingDialog
+      {/* DXF Repair Editor Dialog */}
+      <DxfRepairDialog
         open={healingDialogOpen}
         filePath={selectedFilePath}
+        partIsolation={selectedPartIsolation}
         onClose={handleCloseHealing}
-        onSave={handleCloseHealing}
+        onSave={handleSaveHealing}
+        onSaveComplete={handleSaveComplete}
       />
     </>
   );

@@ -3,7 +3,7 @@
  * Shows detailed preview of a DXF part with tabs for different information
  */
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -20,6 +20,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { DxfFile } from '../../types/quote';
 import DxfViewer from '../Viewer/DxfViewer';
+import { useI18n } from '../../i18n';
 
 interface PreviewDialogProps {
   file: DxfFile | null;
@@ -210,18 +211,18 @@ export default function PreviewDialog({ file, open, onClose }: PreviewDialogProp
                   }}
                 >
                   <Typography variant="body1" fontWeight="bold">
-                    Unit Cost:
+                    Unit Fabrication Cost:
                   </Typography>
                   <Typography variant="body1" fontWeight="bold" color="primary">
-                    ${file.unitCost?.toFixed(2) || '0.00'}
+                    {file.unitFabricationCost?.toFixed(2) || '0'}
                   </Typography>
                 </Box>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                   <Typography variant="body1" fontWeight="bold">
-                    Total Cost (x{file.quantity}):
+                    Total Fabrication Cost (x{file.quantity}):
                   </Typography>
                   <Typography variant="body1" fontWeight="bold" color="primary">
-                    ${file.totalCost?.toFixed(2) || '0.00'}
+                    {file.totalFabricationCost?.toFixed(2) || '0'}
                   </Typography>
                 </Box>
               </Box>
@@ -269,12 +270,6 @@ export default function PreviewDialog({ file, open, onClose }: PreviewDialogProp
                 <Typography variant="body1">
                   {file.metadata?.pierceCount ?? 'Calculating...'}
                 </Typography>
-              </Box>
-              <Box>
-                <Typography variant="caption" color="text.secondary">
-                  Material Markup
-                </Typography>
-                <Typography variant="body1">{file.materialMarkup || 0}%</Typography>
               </Box>
               <Box>
                 <Typography variant="caption" color="text.secondary">

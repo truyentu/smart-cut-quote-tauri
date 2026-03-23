@@ -72,8 +72,8 @@ export default function StatisticsChart() {
                 >
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="month" />
-                  <YAxis label={{ value: 'Volume (USD)', angle: -90, position: 'insideLeft' }} />
-                  <Tooltip formatter={(value) => `$${value.toLocaleString()}`} />
+                  <YAxis label={{ value: 'Volume', angle: -90, position: 'insideLeft' }} />
+                  <Tooltip formatter={(value) => value.toLocaleString()} />
                   <Legend />
                   <Bar dataKey="quotes" fill="#1976d2" name="Sales Volume" />
                   <Bar dataKey="revenue" fill="#dc004e" name="Revenue" />

@@ -3,7 +3,7 @@
  * Search clients by phone and display comprehensive analytics
  */
 
-import React, { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import {
   Card,
   CardContent,
@@ -34,15 +34,18 @@ import type {
   AnalyticsPeriod,
 } from '../../types/analytics';
 import { formatCurrency } from '../../lib/formatCurrency';
-
-const PERIOD_OPTIONS: { value: AnalyticsPeriod; label: string; days?: number }[] = [
-  { value: '30_days', label: '30 Days', days: 30 },
-  { value: '3_months', label: '3 Months', days: 90 },
-  { value: '6_months', label: '6 Months', days: 180 },
-  { value: 'all_time', label: 'All Time' },
-];
+import { useI18n } from '../../i18n';
 
 export default function CustomerAnalytics() {
+  const { t } = useI18n();
+
+  const PERIOD_OPTIONS: { value: AnalyticsPeriod; label: string; days?: number }[] = [
+    { value: '30_days', label: t.dashboard.days30, days: 30 },
+    { value: '3_months', label: t.dashboard.months3, days: 90 },
+    { value: '6_months', label: t.dashboard.months6, days: 180 },
+    { value: 'all_time', label: t.dashboard.allTime },
+  ];
+
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<ClientSearchResult[]>([]);
   const [selectedClient, setSelectedClient] = useState<ClientSearchResult | null>(null);

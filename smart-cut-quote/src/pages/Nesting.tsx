@@ -4,7 +4,7 @@
  * Based on IMPLEMENTATION_PLAN.md section 8.5
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
@@ -17,6 +17,15 @@ import {
   ListItem,
   ListItemText,
   Divider,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  FormControlLabel,
+  Switch,
+  Chip,
+  Tabs,
+  Tab,
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
@@ -26,8 +35,10 @@ import { useQuoteStore } from '../stores/quoteStore';
 import { runNestingWorkflow } from '../services/nestingService';
 import { getNestingSettings, saveNestingSettings } from '../services/database';
 import SvgViewer from '../components/Viewer/SvgViewer';
+import { useI18n } from '../i18n';
 
 export default function Nesting() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const files = useQuoteStore((state) => state.files);
   const nestingSvgUrl = useQuoteStore((state) => state.nestingSvgUrl);
@@ -39,6 +50,10 @@ export default function Nesting() {
   const [stripHeight, setStripHeight] = useState<number>(6000);
   const [partSpacing, setPartSpacing] = useState<number>(5);
   const [timeLimit, setTimeLimit] = useState<number>(60);
+  const [nestingMode, setNestingMode] = useState<'quick' | 'production'>('quick');
+  const [enableMultiBin, setEnableMultiBin] = useState(false);
+  const [sheetWidth, setSheetWidth] = useState<number>(2440);
+  const [selectedBin, setSelectedBin] = useState<number>(0);
 
   // Load nesting settings from database on mount
   useEffect(() => {
@@ -78,7 +93,7 @@ export default function Nesting() {
 
   const handleStartNesting = async () => {
     if (files.length === 0) {
-      setError('No files to nest. Please upload files first.');
+      setError(t.nesting.noFilesToNest);
       return;
     }
 
@@ -88,7 +103,14 @@ export default function Nesting() {
     setNestingResult(null, null);
 
     try {
-      const result = await runNestingWorkflow(files, stripHeight, partSpacing, timeLimit);
+      const result = await runNestingWorkflow(
+        files,
+        stripHeight,
+        partSpacing,
+        timeLimit,
+        nestingMode,
+        enableMultiBin ? sheetWidth : undefined
+      );
 
       if (result.success && result.data && result.svgUrl) {
         // Save result to store (both result and svgUrl)
@@ -116,14 +138,14 @@ export default function Nesting() {
     return (
       <Box>
         <Typography variant="h4" gutterBottom>
-          Nesting Optimization
+          {t.nesting.title}
         </Typography>
         <Alert severity="info" sx={{ mt: 2 }}>
-          No files uploaded yet. Please go back to upload DXF files.
+          {t.nesting.noFiles}
         </Alert>
         <Box sx={{ mt: 2 }}>
           <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => navigate('/upload')}>
-            Back to Upload
+            {t.common.back}
           </Button>
         </Box>
       </Box>
@@ -133,7 +155,7 @@ export default function Nesting() {
   return (
     <Box>
       <Typography variant="h4" gutterBottom>
-        Nesting Optimization
+        {t.nesting.title}
       </Typography>
 
       <Box sx={{ display: 'flex', gap: 2, mt: 2, height: 'calc(100vh - 300px)' }}>
@@ -142,7 +164,7 @@ export default function Nesting() {
           <Typography variant="h6">Nesting Parameters</Typography>
 
           <TextField
-            label="Strip Height (mm)"
+            label={t.nesting.sheetHeight}
             type="number"
             value={stripHeight}
             onChange={(e) => setStripHeight(Number(e.target.value))}
@@ -160,7 +182,7 @@ export default function Nesting() {
           />
 
           <TextField
-            label="Time Limit (seconds)"
+            label={t.nesting.timeLimitSecs}
             type="number"
             value={timeLimit}
             onChange={(e) => setTimeLimit(Number(e.target.value))}
@@ -168,6 +190,47 @@ export default function Nesting() {
             disabled={loading}
             helperText="Lower = faster, higher = better optimization"
           />
+
+          {/* Optimization Mode */}
+          <FormControl fullWidth size="small">
+            <InputLabel>{t.nesting.optimizationMode}</InputLabel>
+            <Select
+              value={nestingMode}
+              label={t.nesting.optimizationMode}
+              onChange={(e) => setNestingMode(e.target.value as 'quick' | 'production')}
+              disabled={loading}
+            >
+              <MenuItem value="quick">{t.nesting.quick}</MenuItem>
+              <MenuItem value="production">{t.nesting.production}</MenuItem>
+            </Select>
+          </FormControl>
+
+          {/* Multi-Bin Toggle */}
+          <Box sx={{ border: '1px solid #e0e0e0', borderRadius: 1, p: 1.5 }}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={enableMultiBin}
+                  onChange={(e) => setEnableMultiBin(e.target.checked)}
+                  disabled={loading}
+                />
+              }
+              label={t.nesting.enableMultiBin}
+            />
+            {enableMultiBin && (
+              <TextField
+                label={t.nesting.sheetWidth}
+                type="number"
+                value={sheetWidth}
+                onChange={(e) => setSheetWidth(Number(e.target.value))}
+                fullWidth
+                size="small"
+                disabled={loading}
+                sx={{ mt: 1 }}
+                helperText="Max width per sheet"
+              />
+            )}
+          </Box>
 
           {nestingResult && nestingSvgUrl && (
             <Alert severity="success" sx={{ mb: 1 }}>
@@ -184,7 +247,7 @@ export default function Nesting() {
             disabled={loading}
             startIcon={loading ? <CircularProgress size={20} /> : <PlayArrowIcon />}
           >
-            {loading ? 'Processing...' : (nestingResult ? 'Recalculate with Current Parameters' : 'Start Nesting')}
+            {loading ? 'Processing...' : (nestingResult ? 'Recalculate' : t.nesting.runNesting)}
           </Button>
 
           {error && (
@@ -210,23 +273,87 @@ export default function Nesting() {
           </Box>
         </Paper>
 
-        {/* Right: SVG Viewer */}
-        <Paper sx={{ flex: 1, p: 2, overflow: 'auto' }}>
-          <Typography variant="h6" gutterBottom>
-            Nesting Result
-          </Typography>
-          <SvgViewer svgPath={nestingSvgUrl || ''} />
+        {/* Right: SVG Viewer + Multi-Bin Results */}
+        <Paper sx={{ flex: 1, p: 2, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+            <Typography variant="h6">
+              Nesting Result
+            </Typography>
+            {nestingResult && (
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Chip
+                  label={`${(nestingResult.utilization * 100).toFixed(1)}% ${t.nesting.utilization}`}
+                  color="primary"
+                  size="small"
+                />
+                <Chip
+                  label={`${nestingResult.itemsPlaced} ${t.nesting.placedItems}`}
+                  size="small"
+                />
+                {nestingResult.multiBinResult && (
+                  <Chip
+                    label={`${nestingResult.multiBinResult.totalSheets} ${t.nesting.sheets}`}
+                    color="secondary"
+                    size="small"
+                  />
+                )}
+              </Box>
+            )}
+          </Box>
+
+          {/* Multi-Bin Tabs */}
+          {nestingResult?.multiBinResult && nestingResult.multiBinResult.bins.length > 1 && (
+            <Tabs
+              value={selectedBin}
+              onChange={(_, v) => setSelectedBin(v)}
+              variant="scrollable"
+              scrollButtons="auto"
+              sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}
+            >
+              <Tab label="Full Strip" value={0} />
+              {nestingResult.multiBinResult.bins.map((bin, idx) => (
+                <Tab
+                  key={idx}
+                  label={`Sheet ${idx + 1} (${(bin.utilization * 100).toFixed(0)}%)`}
+                  value={idx + 1}
+                />
+              ))}
+            </Tabs>
+          )}
+
+          <Box sx={{ flexGrow: 1 }}>
+            <SvgViewer svgPath={nestingSvgUrl || ''} />
+          </Box>
+
+          {/* Multi-Bin Summary */}
+          {nestingResult?.multiBinResult && (
+            <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.50', borderRadius: 1 }}>
+              <Typography variant="body2" color="text.secondary">
+                <strong>Multi-Bin:</strong>{' '}
+                {nestingResult.multiBinResult.totalSheets} {t.nesting.sheets},{' '}
+                {t.nesting.overallUtilization}: {(nestingResult.multiBinResult.overallUtilization * 100).toFixed(1)}%
+                {nestingResult.multiBinResult.unplacedItemIds.length > 0 && (
+                  <Chip
+                    label={`${nestingResult.multiBinResult.unplacedItemIds.length} unplaced`}
+                    color="warning"
+                    size="small"
+                    sx={{ ml: 1 }}
+                  />
+                )}
+              </Typography>
+            </Box>
+          )}
         </Paper>
       </Box>
 
       {/* Navigation buttons */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 3 }}>
         <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={handleBack}>
-          Back to Config
+          {t.common.back}
         </Button>
         {nestingSvgUrl && (
           <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={handleNext}>
-            Next: Summary
+            {t.common.next}
           </Button>
         )}
       </Box>

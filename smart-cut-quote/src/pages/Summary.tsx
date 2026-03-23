@@ -30,16 +30,22 @@ import { useNavigate } from 'react-router-dom';
 import SaveIcon from '@mui/icons-material/Save';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
 import { useQuoteStore } from '../stores/quoteStore';
 import { generateAndSavePdf } from '../services/pdfService';
 import { getAppSettings } from '../services/database';
 import { QuoteSummary } from '../types/quote';
 import DxfThumbnail from '../components/Viewer/DxfThumbnail';
+import PartThumbnail from '../components/Viewer/PartThumbnail';
 import { formatCurrency } from '../lib/formatCurrency';
+import EditCostPanel from '../components/EditCost/EditCostPanel';
+import { useI18n } from '../i18n';
 
 export default function Summary() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const files = useQuoteStore((state) => state.files);
+  const materialCostsByType = useQuoteStore((state) => state.materialCostsByType);
   const client = useQuoteStore((state) => state.client);
   const currentQuoteId = useQuoteStore((state) => state.currentQuoteId);
   const currentQuoteNumber = useQuoteStore((state) => state.currentQuoteNumber);
@@ -59,13 +65,17 @@ export default function Summary() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [calculatingCosts, setCalculatingCosts] = useState(false);
   const [summary, setSummaryState] = useState<QuoteSummary | null>(null);
+  const [summaryMaterialMarkup, setSummaryMaterialMarkup] = useState(0); // Additional markup for sales adjustment
+  const [defaultMaterialMarkup, setDefaultMaterialMarkup] = useState(0); // From settings
+  const [showEditCost, setShowEditCost] = useState(false);
 
-  // Load tax rate from database settings
+  // Load tax rate and default material markup from database settings
   useEffect(() => {
     const loadSettings = async () => {
       try {
         const settings = await getAppSettings();
         setTaxRate(settings.default_tax_rate);
+        setDefaultMaterialMarkup(settings.default_material_markup);
         setSettingsLoaded(true);
       } catch (err) {
         console.error('Failed to load settings:', err);
@@ -82,18 +92,43 @@ export default function Summary() {
 
       setCalculatingCosts(true);
       try {
-        // Sum up pre-calculated costs from files (already calculated in PartLibrary)
-        const filesTotal = files.reduce((sum, f) => sum + (f.totalCost || 0), 0);
+        // ✅ NEW: Calculate fabrication costs from files
+        const totalFabricationCost = files.reduce((sum, f) => sum + (f.totalFabricationCost || 0), 0);
+
+        // ✅ NEW: Recalculate material costs with ADDITIVE markup
+        // Total Markup = default_material_markup + summaryMaterialMarkup
+        // Example: 10% (settings) + 5% (summary) = 115% (100% + 10% + 5%)
+        const totalMarkupPercent = defaultMaterialMarkup + summaryMaterialMarkup;
+        const totalMarkupMultiplier = 1 + totalMarkupPercent / 100;
+
+        // Recalculate each material cost with the new total markup
+        const adjustedMaterialCostsByType = materialCostsByType.map((material) => {
+          // Get the base cost (without markup) by dividing by the original markup
+          const originalMarkupMultiplier = 1 + defaultMaterialMarkup / 100;
+          const baseCost = material.totalCost / originalMarkupMultiplier;
+
+          // Apply the new total markup
+          const newTotalCost = baseCost * totalMarkupMultiplier;
+          const newCostPerM2 = newTotalCost / material.area;
+
+          return {
+            ...material,
+            totalCost: Math.round(newTotalCost * 100) / 100,
+            costPerM2: Math.round(newCostPerM2 * 100) / 100,
+          };
+        });
+
+        const totalMaterialCost = adjustedMaterialCostsByType.reduce((sum, m) => sum + m.totalCost, 0);
 
         // Add shipping to the subtotal
-        const subtotalWithShipping = filesTotal + shipping;
+        const subtotalWithShipping = totalFabricationCost + totalMaterialCost + shipping;
         const taxWithShipping = subtotalWithShipping * (taxRate / 100);
         const totalWithShipping = subtotalWithShipping + taxWithShipping;
 
         const summaryData: QuoteSummary = {
-          materialCost: 0,  // Breakdown not available from pre-calculated costs
-          cuttingCost: 0,
-          operationsCost: 0,
+          totalFabricationCost: Math.round(totalFabricationCost * 100) / 100,
+          materialCostsByType: adjustedMaterialCostsByType,
+          totalMaterialCost: Math.round(totalMaterialCost * 100) / 100,
           shipping: Math.round(shipping * 100) / 100,
           subtotal: Math.round(subtotalWithShipping * 100) / 100,
           tax: Math.round(taxWithShipping * 100) / 100,
@@ -103,7 +138,12 @@ export default function Summary() {
         setSummaryState(summaryData);
         setSummary(summaryData);
 
-        console.log('✅ Costs aggregated from files:', summaryData);
+        console.log('✅ Costs aggregated with markup:', {
+          defaultMarkup: defaultMaterialMarkup,
+          summaryMarkup: summaryMaterialMarkup,
+          totalMarkup: totalMarkupPercent,
+          summaryData
+        });
       } catch (err) {
         console.error('Failed to calculate costs:', err);
         setError('Failed to calculate costs. Please ensure all parts have prices calculated.');
@@ -113,7 +153,7 @@ export default function Summary() {
     };
 
     calculateCosts();
-  }, [files, settingsLoaded, shipping, taxRate, setSummary]);
+  }, [files, materialCostsByType, settingsLoaded, shipping, taxRate, summaryMaterialMarkup, defaultMaterialMarkup, setSummary]);
 
   // Save quote and generate PDF
   const handleSave = async () => {
@@ -186,14 +226,14 @@ export default function Summary() {
     return (
       <Box>
         <Typography variant="h4" gutterBottom>
-          Quote Summary
+          {t.summary.title}
         </Typography>
         <Alert severity="warning" sx={{ mt: 2 }}>
           No parts in the quote. Please add parts from the Upload page.
         </Alert>
         <Box sx={{ mt: 2 }}>
           <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => navigate('/upload')}>
-            Back to Upload
+            {t.common.back}
           </Button>
         </Box>
       </Box>
@@ -205,14 +245,14 @@ export default function Summary() {
     return (
       <Box>
         <Typography variant="h4" gutterBottom>
-          Quote Summary
+          {t.summary.title}
         </Typography>
         <Alert severity="error" sx={{ mt: 2 }}>
           Unable to calculate costs. Please ensure all parts have materials and machines assigned.
         </Alert>
         <Box sx={{ mt: 2 }}>
           <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => navigate('/library')}>
-            Back to Part Library
+            {t.common.back}
           </Button>
         </Box>
       </Box>
@@ -223,7 +263,7 @@ export default function Summary() {
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
         <Typography variant="h4">
-          Quote Summary
+          {t.summary.title}
         </Typography>
         {currentQuoteId && (
           <Alert severity="info" sx={{ py: 0 }}>
@@ -238,7 +278,7 @@ export default function Summary() {
           <Card sx={{ height: '100%' }}>
             <CardContent>
               <Typography variant="h6" gutterBottom>
-                Quote Details
+                {t.summary.quoteDetails}
               </Typography>
 
               {/* Quote Info */}
@@ -263,23 +303,48 @@ export default function Summary() {
 
               <Divider sx={{ my: 2 }} />
 
-              {/* Cost Breakdown */}
-              <Typography variant="subtitle2" gutterBottom>
-                Cost Breakdown
+              {/* Cost Breakdown - NEW STRUCTURE */}
+              <Typography variant="subtitle2" gutterBottom fontWeight="bold">
+                {t.summary.fabricationCost}
               </Typography>
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2">Material:</Typography>
-                  <Typography variant="body2">{formatCurrency(summary.materialCost)}</Typography>
-                </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2">Cutting:</Typography>
-                  <Typography variant="body2">{formatCurrency(summary.cuttingCost)}</Typography>
-                </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2">Operations:</Typography>
-                  <Typography variant="body2">{formatCurrency(summary.operationsCost)}</Typography>
-                </Box>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
+                <Typography variant="body2">{t.summary.totalFabrication}</Typography>
+                <Typography variant="body2" fontWeight="bold">{formatCurrency(summary.totalFabricationCost)}</Typography>
+              </Box>
+
+              <Typography variant="subtitle2" gutterBottom fontWeight="bold">
+                {t.summary.materialCost}
+              </Typography>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mb: 1 }}>
+                {summary.materialCostsByType.map((material, idx) => (
+                  <Box key={idx} sx={{ display: 'flex', justifyContent: 'space-between', pl: 1 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      {material.materialGroup} {material.grade} ({material.thickness}mm) - {material.area.toFixed(2)}m²
+                    </Typography>
+                    <Typography variant="body2">{formatCurrency(material.totalCost)}</Typography>
+                  </Box>
+                ))}
+              </Box>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                <Typography variant="body2">{t.summary.totalMaterial}</Typography>
+                <Typography variant="body2" fontWeight="bold">{formatCurrency(summary.totalMaterialCost)}</Typography>
+              </Box>
+
+              {/* Material Markup Adjustment */}
+              <Box sx={{ mt: 2, mb: 2, p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
+                <Typography variant="caption" color="text.secondary" gutterBottom display="block">
+                  {t.summary.materialMarkup}: {defaultMaterialMarkup}% (settings) + {summaryMaterialMarkup}% (adjustment) = {defaultMaterialMarkup + summaryMaterialMarkup}%
+                </Typography>
+                <TextField
+                  fullWidth
+                  size="small"
+                  type="number"
+                  label={`${t.summary.materialMarkup} (%)`}
+                  value={summaryMaterialMarkup}
+                  onChange={(e) => setSummaryMaterialMarkup(Number(e.target.value))}
+                  slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                  helperText="Add extra markup before sending quote"
+                />
               </Box>
 
               <Divider sx={{ my: 2 }} />
@@ -289,7 +354,7 @@ export default function Summary() {
                 <TextField
                   fullWidth
                   size="small"
-                  label="Shipping (VNĐ)"
+                  label={t.summary.shipping}
                   type="number"
                   value={shipping}
                   onChange={(e) => setShipping(Number(e.target.value))}
@@ -300,15 +365,15 @@ export default function Summary() {
               {/* Subtotal, Tax, Total */}
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2">Subtotal:</Typography>
+                  <Typography variant="body2">{t.summary.subtotal}:</Typography>
                   <Typography variant="body2">{formatCurrency(summary.subtotal)}</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2">Tax ({taxRate}%):</Typography>
+                  <Typography variant="body2">{t.summary.tax} ({taxRate}%):</Typography>
                   <Typography variant="body2">{formatCurrency(summary.tax)}</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1 }}>
-                  <Typography variant="h6">Total:</Typography>
+                  <Typography variant="h6">{t.summary.grandTotal}:</Typography>
                   <Typography variant="h6" color="primary">
                     {formatCurrency(summary.total)}
                   </Typography>
@@ -330,6 +395,18 @@ export default function Summary() {
               />
 
               <Divider sx={{ my: 2 }} />
+
+              {/* Edit Cost Button */}
+              <Button
+                variant="outlined"
+                size="large"
+                fullWidth
+                startIcon={<MonetizationOnIcon />}
+                onClick={() => setShowEditCost(true)}
+                sx={{ mb: 1 }}
+              >
+                {t.summary.editCostBreakdown}
+              </Button>
 
               {/* Save Button */}
               <Button
@@ -367,7 +444,7 @@ export default function Summary() {
           <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
               <Typography variant="h6" gutterBottom>
-                Parts ({files.length})
+                {t.summary.parts} ({files.length})
               </Typography>
 
               <TableContainer component={Paper} variant="outlined" sx={{ flexGrow: 1 }}>
@@ -378,8 +455,8 @@ export default function Summary() {
                       <TableCell>Name</TableCell>
                       <TableCell align="center">Qty</TableCell>
                       <TableCell>Material</TableCell>
-                      <TableCell align="right">Unit</TableCell>
-                      <TableCell align="right">Total</TableCell>
+                      <TableCell align="right">Unit Fab</TableCell>
+                      <TableCell align="right">Total Fab</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -395,7 +472,17 @@ export default function Summary() {
                               overflow: 'hidden',
                             }}
                           >
-                            <DxfThumbnail filePath={file.path} size={60} />
+                            {file.isFromMultiPart && file.partPolygon ? (
+                              <PartThumbnail
+                                exterior={file.partPolygon.exterior}
+                                holes={file.partPolygon.holes}
+                                internalLines={file.partPolygon.internalLines}
+                                boundingBox={file.partPolygon.boundingBox}
+                                size={60}
+                              />
+                            ) : (
+                              <DxfThumbnail filePath={file.path} size={60} version={file.editVersion} />
+                            )}
                           </Box>
                         </TableCell>
                         <TableCell>
@@ -419,11 +506,11 @@ export default function Summary() {
                           </Typography>
                         </TableCell>
                         <TableCell align="right">
-                          {formatCurrency(file.unitCost || 0)}
+                          {formatCurrency(file.unitFabricationCost || 0)}
                         </TableCell>
                         <TableCell align="right">
                           <Typography fontWeight="medium">
-                            {formatCurrency(file.totalCost || 0)}
+                            {formatCurrency(file.totalFabricationCost || 0)}
                           </Typography>
                         </TableCell>
                       </TableRow>
@@ -435,10 +522,10 @@ export default function Summary() {
               {/* Summary row */}
               <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
                 <Typography variant="body1">
-                  Total Quantity: <strong>{files.reduce((sum, f) => sum + f.quantity, 0)}</strong>
+                  {t.summary.totalQuantity}: <strong>{files.reduce((sum, f) => sum + f.quantity, 0)}</strong>
                 </Typography>
                 <Typography variant="body1" color="primary">
-                  Grand Total: <strong>{formatCurrency(files.reduce((sum, f) => sum + (f.totalCost || 0), 0))}</strong>
+                  {t.summary.totalFabrication} <strong>{formatCurrency(files.reduce((sum, f) => sum + (f.totalFabricationCost || 0), 0))}</strong>
                 </Typography>
               </Box>
             </CardContent>
@@ -449,7 +536,7 @@ export default function Summary() {
       {/* Navigation button */}
       <Box sx={{ display: 'flex', justifyContent: 'flex-start', mt: 3, pb: 2 }}>
         <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={handleBack}>
-          Back to Nesting
+          {t.common.back}
         </Button>
       </Box>
 
@@ -459,6 +546,12 @@ export default function Summary() {
         autoHideDuration={3000}
         onClose={() => setSaveSuccess(false)}
         message={`Quote saved: ${currentQuoteNumber}`}
+      />
+
+      {/* Edit Cost Panel */}
+      <EditCostPanel
+        open={showEditCost}
+        onClose={() => setShowEditCost(false)}
       />
     </Box>
   );

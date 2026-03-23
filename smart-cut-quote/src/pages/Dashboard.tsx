@@ -7,14 +7,17 @@ import { useState, useEffect } from 'react';
 import { Box, Typography, Button, Grid, Divider } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import AddIcon from '@mui/icons-material/Add';
+import { useI18n } from '../i18n';
 import QuoteGrid from '../components/Dashboard/QuoteGrid';
 import CustomerAnalytics from '../components/Dashboard/CustomerAnalytics';
+import TaskList from '../components/Tasks/TaskList';
 import NewQuoteDialog from '../components/Dialogs/NewQuoteDialog';
 import { useQuoteStore } from '../stores/quoteStore';
 import { DashboardQuote } from '../data/mockData';
 import type { QuoteStatus, ProductionStatus } from '../types/quote';
 
 export default function Dashboard() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [newQuoteOpen, setNewQuoteOpen] = useState(false);
   const savedQuotes = useQuoteStore((state) => state.savedQuotes);
@@ -38,17 +41,9 @@ export default function Dashboard() {
     createdBy: 'ADMIN',
   }));
 
-  // Split quotes into three sections per the documentation
-
-  // Section 1: Draft Quotes (limit 50)
-  const draftQuotes = dashboardQuotes
-    .filter((q) => q.status === 'draft')
-    .slice(0, 50);
-
-  // Section 2: Active Quotes with priority sorting (limit 100)
-  // Priority order as specified in documentation
+  // All Quotes with priority sorting (limit 100)
+  // Priority order: Accepted → In Production → Sent → Draft → Rejected → Completed
   const activeQuotes = dashboardQuotes
-    .filter((q) => q.status !== 'draft')
     .sort((a, b) => {
       const getPriority = (quote: DashboardQuote): number => {
         // Priority 1: Accepted waiting for production
@@ -57,11 +52,13 @@ export default function Dashboard() {
         if (quote.productionStatus === 'in_production') return 2;
         // Priority 3: Sent (waiting client response)
         if (quote.status === 'sent') return 3;
-        // Priority 4: Rejected
-        if (quote.status === 'rejected') return 4;
-        // Priority 5: Completed
-        if (quote.productionStatus === 'completed') return 5;
-        return 6;
+        // Priority 4: Draft
+        if (quote.status === 'draft') return 4;
+        // Priority 5: Rejected
+        if (quote.status === 'rejected') return 5;
+        // Priority 6: Completed
+        if (quote.productionStatus === 'completed') return 6;
+        return 7;
       };
 
       return getPriority(a) - getPriority(b);
@@ -81,39 +78,36 @@ export default function Dashboard() {
   return (
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4">Dashboard</Typography>
+        <Typography variant="h4">{t.dashboard.title}</Typography>
         <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={handleNewQuote}>
-          New Quote
+          {t.dashboard.newQuote}
         </Button>
       </Box>
 
-      {/* Section 1: Draft Quotes */}
+      {/* Task List */}
       <Box sx={{ mb: 4 }}>
-        <Typography variant="h6" sx={{ mb: 2 }}>
-          Draft Quotes ({draftQuotes.length})
-        </Typography>
-        <QuoteGrid title="Recent Drafts" data={draftQuotes} />
+        <TaskList />
       </Box>
 
       <Divider sx={{ my: 4 }} />
 
-      {/* Section 2: Active Quotes (Priority Sorted) */}
+      {/* All Quotes (Priority Sorted) */}
       <Box sx={{ mb: 4 }}>
         <Typography variant="h6" sx={{ mb: 2 }}>
-          Active Quotes ({activeQuotes.length})
+          {t.dashboard.allQuotes} ({activeQuotes.length})
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ mb: 2, display: 'block' }}>
-          Priority: Accepted → In Production → Sent → Rejected → Completed
+          Priority: {t.dashboard.statusAccepted} → {t.dashboard.statusInProduction} → {t.dashboard.statusSent} → {t.dashboard.statusDraft} → {t.dashboard.statusRejected} → {t.dashboard.statusCompleted}
         </Typography>
-        <QuoteGrid title="All Active Quotes" data={activeQuotes} />
+        <QuoteGrid title={t.dashboard.allQuotes} data={activeQuotes} />
       </Box>
 
       <Divider sx={{ my: 4 }} />
 
-      {/* Section 3: Customer Analytics */}
+      {/* Customer Analytics */}
       <Box>
         <Typography variant="h6" sx={{ mb: 2 }}>
-          Customer Analytics
+          {t.dashboard.customerAnalytics}
         </Typography>
         <CustomerAnalytics />
       </Box>

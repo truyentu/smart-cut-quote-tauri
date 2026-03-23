@@ -3,7 +3,7 @@
  * Displays a table of quotes with status indicators
  */
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   Card,
   CardContent,
@@ -28,6 +28,7 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import { formatCurrency } from '../../lib/formatCurrency';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CancelIcon from '@mui/icons-material/Cancel';
@@ -36,33 +37,36 @@ import EditIcon from '@mui/icons-material/Edit';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import DoneIcon from '@mui/icons-material/Done';
+import SendIcon from '@mui/icons-material/Send';
 import { DashboardQuote } from '../../data/mockData';
 import { useQuoteStore } from '../../stores/quoteStore';
 import { useNavigate } from 'react-router-dom';
 import { startProduction, completeProduction } from '../../services/database/quoteRepository';
 import type { QuoteStatus } from '../../types/quote';
+import { useI18n } from '../../i18n';
 
 interface QuoteGridProps {
   title: string;
   data: DashboardQuote[];
 }
 
-// Status color configuration
-const STATUS_CONFIG: Record<QuoteStatus, { color: string; bgColor: string; label: string }> = {
-  draft: { color: '#757575', bgColor: '#f5f5f5', label: 'Draft' },
-  sent: { color: '#9e9e9e', bgColor: '#fafafa', label: 'Sent' },
-  accepted: { color: '#4caf50', bgColor: '#e8f5e9', label: 'Accepted' },
-  rejected: { color: '#f44336', bgColor: '#ffebee', label: 'Rejected' },
+// Status color configuration (labels will be set inside component with i18n)
+const STATUS_COLORS: Record<QuoteStatus, { color: string; bgColor: string }> = {
+  draft: { color: '#757575', bgColor: '#f5f5f5' },
+  sent: { color: '#9e9e9e', bgColor: '#fafafa' },
+  accepted: { color: '#4caf50', bgColor: '#e8f5e9' },
+  rejected: { color: '#f44336', bgColor: '#ffebee' },
 };
 
-// Production status color configuration
-const PRODUCTION_CONFIG: Record<string, { color: string; bgColor: string; label: string }> = {
-  '': { color: '#757575', bgColor: '#f5f5f5', label: 'Pending' },
-  in_production: { color: '#ff9800', bgColor: '#fff3e0', label: 'In Production' },
-  completed: { color: '#2196f3', bgColor: '#e3f2fd', label: 'Completed' },
+// Production status color configuration (labels will be set inside component with i18n)
+const PRODUCTION_COLORS: Record<string, { color: string; bgColor: string }> = {
+  '': { color: '#757575', bgColor: '#f5f5f5' },
+  in_production: { color: '#ff9800', bgColor: '#fff3e0' },
+  completed: { color: '#2196f3', bgColor: '#e3f2fd' },
 };
 
 export default function QuoteGrid({ title, data }: QuoteGridProps) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
@@ -102,8 +106,15 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
     handleMenuClose();
   };
 
+  const handleResend = async () => {
+    if (selectedQuoteId) {
+      await updateQuoteStatus(selectedQuoteId, 'sent');
+    }
+    handleMenuClose();
+  };
+
   const handleDelete = async () => {
-    if (selectedQuoteId && confirm('Are you sure you want to delete this quote?')) {
+    if (selectedQuoteId && confirm(t.dashboard.confirmDelete)) {
       await deleteQuoteById(selectedQuoteId);
     }
     handleMenuClose();
@@ -145,14 +156,30 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
     }
   };
 
+  // Status labels map (inside component for i18n access)
+  const STATUS_LABELS: Record<QuoteStatus, string> = {
+    draft: t.dashboard.statusDraft,
+    sent: t.dashboard.statusSent,
+    accepted: t.dashboard.statusAccepted,
+    rejected: t.dashboard.statusRejected,
+  };
+
+  // Production status labels map (inside component for i18n access)
+  const PRODUCTION_LABELS: Record<string, string> = {
+    '': t.dashboard.statusPending,
+    in_production: t.dashboard.statusInProduction,
+    completed: t.dashboard.statusCompleted,
+  };
+
   // Helper function to get status chip style
   const getStatusChipStyle = (status: string) => {
-    const config = STATUS_CONFIG[status as QuoteStatus] || STATUS_CONFIG.draft;
+    const colors = STATUS_COLORS[status as QuoteStatus] || STATUS_COLORS.draft;
+    const label = STATUS_LABELS[status as QuoteStatus] || STATUS_LABELS.draft;
     return {
-      label: config.label,
+      label,
       sx: {
-        backgroundColor: config.bgColor,
-        color: config.color,
+        backgroundColor: colors.bgColor,
+        color: colors.color,
         fontWeight: 500,
       },
     };
@@ -160,12 +187,13 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
 
   // Helper function to get production status chip style
   const getProductionChipStyle = (productionStatus: string | null) => {
-    const config = PRODUCTION_CONFIG[productionStatus || ''] || PRODUCTION_CONFIG[''];
+    const colors = PRODUCTION_COLORS[productionStatus || ''] || PRODUCTION_COLORS[''];
+    const label = PRODUCTION_LABELS[productionStatus || ''] || PRODUCTION_LABELS[''];
     return {
-      label: config.label,
+      label,
       sx: {
-        backgroundColor: config.bgColor,
-        color: config.color,
+        backgroundColor: colors.bgColor,
+        color: colors.color,
         fontWeight: 500,
       },
     };
@@ -211,14 +239,14 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>Date</TableCell>
-                <TableCell>Quote No.</TableCell>
-                <TableCell>Company</TableCell>
-                <TableCell align="right">Amount</TableCell>
-                <TableCell align="center">Status</TableCell>
-                <TableCell align="center">Production</TableCell>
-                <TableCell>Created By</TableCell>
-                <TableCell align="center">Actions</TableCell>
+                <TableCell>{t.dashboard.date}</TableCell>
+                <TableCell>{t.dashboard.quoteNo}</TableCell>
+                <TableCell>{t.dashboard.company}</TableCell>
+                <TableCell align="right">{t.dashboard.amount}</TableCell>
+                <TableCell align="center">{t.dashboard.status}</TableCell>
+                <TableCell align="center">{t.dashboard.production}</TableCell>
+                <TableCell>{t.dashboard.createdBy}</TableCell>
+                <TableCell align="center">{t.common.actions}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -251,7 +279,7 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
                         {quote.company}
                       </Box>
                     </TableCell>
-                    <TableCell align="right">${quote.amount.toFixed(2)}</TableCell>
+                    <TableCell align="right">{formatCurrency(quote.amount)}</TableCell>
                     <TableCell align="center">
                       <Chip
                         label={statusChip.label}
@@ -274,7 +302,7 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
                         {/* Accept/Reject buttons for sent quotes */}
                         {showAcceptReject && (
                           <>
-                            <Tooltip title="Accept Quote">
+                            <Tooltip title={t.dashboard.acceptQuote}>
                               <IconButton
                                 size="small"
                                 color="success"
@@ -286,7 +314,7 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
                                 <CheckCircleIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
-                            <Tooltip title="Reject Quote">
+                            <Tooltip title={t.dashboard.rejectQuote}>
                               <IconButton
                                 size="small"
                                 color="error"
@@ -303,7 +331,7 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
 
                         {/* Start Production button for accepted quotes */}
                         {showStartProduction && (
-                          <Tooltip title="Start Production">
+                          <Tooltip title={t.dashboard.startProduction}>
                             <IconButton
                               size="small"
                               color="warning"
@@ -316,7 +344,7 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
 
                         {/* Complete Production button for in-production quotes */}
                         {showCompleteProduction && (
-                          <Tooltip title="Mark Completed">
+                          <Tooltip title={t.dashboard.markCompleted}>
                             <IconButton
                               size="small"
                               color="primary"
@@ -328,7 +356,7 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
                         )}
 
                         {/* More menu for additional actions */}
-                        <Tooltip title="More Actions">
+                        <Tooltip title={t.dashboard.moreActions}>
                           <IconButton
                             size="small"
                             onClick={(e) => handleMenuOpen(e, quote.id)}
@@ -364,25 +392,31 @@ export default function QuoteGrid({ title, data }: QuoteGridProps) {
           <ListItemIcon>
             <EditIcon fontSize="small" color="primary" />
           </ListItemIcon>
-          <ListItemText>Edit Quote</ListItemText>
+          <ListItemText>{t.dashboard.editQuote}</ListItemText>
         </MenuItem>
         <MenuItem onClick={handleAccept}>
           <ListItemIcon>
             <CheckCircleIcon fontSize="small" color="success" />
           </ListItemIcon>
-          <ListItemText>Accept Quote</ListItemText>
+          <ListItemText>{t.dashboard.acceptQuote}</ListItemText>
         </MenuItem>
         <MenuItem onClick={handleReject}>
           <ListItemIcon>
             <CancelIcon fontSize="small" color="error" />
           </ListItemIcon>
-          <ListItemText>Reject Quote</ListItemText>
+          <ListItemText>{t.dashboard.rejectQuote}</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={handleResend}>
+          <ListItemIcon>
+            <SendIcon fontSize="small" color="primary" />
+          </ListItemIcon>
+          <ListItemText>{t.dashboard.resendQuote}</ListItemText>
         </MenuItem>
         <MenuItem onClick={handleDelete}>
           <ListItemIcon>
             <DeleteIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>Delete Quote</ListItemText>
+          <ListItemText>{t.dashboard.deleteQuote}</ListItemText>
         </MenuItem>
       </Menu>
     </Card>

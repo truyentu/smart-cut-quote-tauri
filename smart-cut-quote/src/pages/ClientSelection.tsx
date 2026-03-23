@@ -29,6 +29,7 @@ import { getAllClients, createClient, Client as DbClient, ClientInput } from '..
 import { Client } from '../types/quote';
 import { useQuoteStore } from '../stores/quoteStore';
 import AddClientDialog from '../components/Dialogs/AddClientDialog';
+import { useI18n } from '../i18n';
 
 // Convert database client to quote client type
 function dbClientToQuoteClient(dbClient: DbClient): Client {
@@ -42,6 +43,7 @@ function dbClientToQuoteClient(dbClient: DbClient): Client {
 }
 
 export default function ClientSelection() {
+  const { t } = useI18n();
   const [clients, setClients] = useState<DbClient[]>([]);
   const [selectedClient, setSelectedClient] = useState<DbClient | null>(null);
   const [loading, setLoading] = useState(true);
@@ -97,7 +99,7 @@ export default function ClientSelection() {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 400 }}>
         <CircularProgress />
-        <Typography sx={{ ml: 2 }}>Loading clients...</Typography>
+        <Typography sx={{ ml: 2 }}>{t.common.loading}</Typography>
       </Box>
     );
   }
@@ -105,7 +107,7 @@ export default function ClientSelection() {
   return (
     <Box>
       <Typography variant="h4" gutterBottom>
-        Client Selection
+        {t.client.title}
       </Typography>
 
       {currentQuoteId && (
@@ -124,10 +126,10 @@ export default function ClientSelection() {
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
           <Box>
             <Typography variant="h6" gutterBottom>
-              Select a Client
+              {t.client.searchClient}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Search and select a client from the list below to start creating a quote.
+              {t.client.searchPlaceholder}
             </Typography>
           </Box>
           <Button
@@ -135,7 +137,7 @@ export default function ClientSelection() {
             startIcon={<AddIcon />}
             onClick={() => setDialogOpen(true)}
           >
-            New Client
+            {t.client.addNewClient}
           </Button>
         </Box>
 
@@ -146,8 +148,8 @@ export default function ClientSelection() {
             renderInput={(params) => (
               <TextField
                 {...params}
-                label="Search Client"
-                placeholder="Type to search by company name"
+                label={t.client.searchClient}
+                placeholder={t.client.searchPlaceholder}
                 variant="outlined"
               />
             )}
@@ -174,7 +176,7 @@ export default function ClientSelection() {
           <Box sx={{ mt: 4 }}>
             <Divider sx={{ mb: 3 }} />
             <Typography variant="h6" gutterBottom>
-              Client Details
+              {t.client.clientDetails}
             </Typography>
 
             <Card sx={{ mt: 2 }}>
@@ -185,7 +187,7 @@ export default function ClientSelection() {
                       <BusinessIcon sx={{ mr: 2, color: 'primary.main' }} />
                       <Box>
                         <Typography variant="body2" color="text.secondary">
-                          Company
+                          {t.client.companyName}
                         </Typography>
                         <Typography variant="body1" fontWeight="medium">
                           {selectedClient.company_name}
@@ -197,7 +199,7 @@ export default function ClientSelection() {
                       <EmailIcon sx={{ mr: 2, color: 'primary.main' }} />
                       <Box>
                         <Typography variant="body2" color="text.secondary">
-                          Email
+                          {t.client.email}
                         </Typography>
                         <Typography variant="body1" fontWeight="medium">
                           {selectedClient.email || 'N/A'}
@@ -209,7 +211,7 @@ export default function ClientSelection() {
                       <PhoneIcon sx={{ mr: 2, color: 'primary.main' }} />
                       <Box>
                         <Typography variant="body2" color="text.secondary">
-                          Phone
+                          {t.client.phone}
                         </Typography>
                         <Typography variant="body1" fontWeight="medium">
                           {selectedClient.phone || 'N/A'}
@@ -223,7 +225,7 @@ export default function ClientSelection() {
                       <PersonIcon sx={{ mr: 2, color: 'primary.main' }} />
                       <Box>
                         <Typography variant="body2" color="text.secondary">
-                          Quote Prefix
+                          {t.client.quotePrefix}
                         </Typography>
                         <Typography variant="body1" fontWeight="medium">
                           {selectedClient.quote_prefix || 'Q'}
@@ -237,7 +239,7 @@ export default function ClientSelection() {
                           <PercentIcon sx={{ mr: 2, color: 'primary.main' }} />
                           <Box>
                             <Typography variant="body2" color="text.secondary">
-                              Additional Price Markup
+                              {t.preview.priceMarkup}
                             </Typography>
                             <Typography variant="body1" fontWeight="medium">
                               {selectedClient.additional_price_markup}%

@@ -21,15 +21,21 @@ import {
   Chip,
   Autocomplete,
   Checkbox,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
 import { DataGrid, GridColDef, GridRenderCellParams } from '@mui/x-data-grid';
 import CalculateIcon from '@mui/icons-material/Calculate';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
+import EditIcon from '@mui/icons-material/Edit';
+import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
 import { useQuoteStore } from '../stores/quoteStore';
 import { DxfFile } from '../types/quote';
 import DxfThumbnail from '../components/Viewer/DxfThumbnail';
+import PartThumbnail from '../components/Viewer/PartThumbnail';
 import PreviewDialog from '../components/Dialogs/PreviewDialog';
+import { DxfRepairDialog } from '../components/dxf-editor/DxfRepairDialog';
 import { runNestingWorkflowWithBatching } from '../services/nestingService';
 import {
   getAllMaterials,
@@ -48,19 +54,27 @@ import {
   getSettings,
 } from '../services/pricingServiceV2';
 import { generateDxfThumbnail } from '../services/thumbnailService';
+import { formatCurrency } from '../lib/formatCurrency';
+import EditCostPanel from '../components/EditCost/EditCostPanel';
+import { useI18n } from '../i18n';
 
 const icon = <CheckBoxOutlineBlankIcon fontSize="small" />;
 const checkedIcon = <CheckBoxIcon fontSize="small" />;
 
 export default function PartLibrary() {
+  const { t } = useI18n();
   const files = useQuoteStore((state) => state.files);
   const updateFile = useQuoteStore((state) => state.updateFile);
+  const reparseMultiPartDxf = useQuoteStore((state) => state.reparseMultiPartDxf);
   const setNestingResult = useQuoteStore((state) => state.setNestingResult);
   const setBatchedNestingResults = useQuoteStore((state) => state.setBatchedNestingResults);
+  const setMaterialCostsByType = useQuoteStore((state) => state.setMaterialCostsByType);
   const [previewFile, setPreviewFile] = useState<DxfFile | null>(null);
+  const [editFilePath, setEditFilePath] = useState<string | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
   const [calculationError, setCalculationError] = useState<string | null>(null);
   const [calculationSuccess, setCalculationSuccess] = useState(false);
+  const [showEditCost, setShowEditCost] = useState(false);
 
   // Database data
   const [materials, setMaterials] = useState<MaterialStock[]>([]);
@@ -198,18 +212,12 @@ export default function PartLibrary() {
             const machine = machines.find((m) => m.id === file.machine || m.name === file.machine);
 
             if (material && machine && batch.nestingResult.data) {
-              // Calculate material cost
-              const materialCost = calculateMaterialCost(
-                batch.nestingResult.data.stripWidth,
-                batch.nestingResult.data.stripHeight,
-                material,
-                file.quantity
-              );
+              // ✅ NEW APPROACH: Calculate FABRICATION cost only (NO material)
 
               // Calculate cutting cost
               const cutLength = file.metadata?.cutLength || 0;
               // Calculate price per meter from cutting speed and hourly rate
-              const cutPricePerMeter = (machine.hourly_rate / material.cutting_speed) / 60; // $/meter
+              const cutPricePerMeter = (machine.hourly_rate / material.cutting_speed) / 60; // VNĐ/meter
               const cuttingCost = calculateCuttingCost(
                 cutLength,
                 cutPricePerMeter,
@@ -234,28 +242,78 @@ export default function PartLibrary() {
                 hourlyRate: machine.hourly_rate,
               });
 
-              // Calculate subtotal
-              const subtotal = materialCost + cuttingCost + piercingCost + operationsCost;
+              // Fabrication subtotal (NO material cost)
+              const fabricationSubtotal = cuttingCost + piercingCost + operationsCost;
 
-              // Apply markups
-              const materialMarkupMultiplier = 1 + (file.materialMarkup || 0) / 100;
+              // Apply price markup to fabrication cost only
               const priceMarkupMultiplier = 1 + (file.priceMarkup || settings.default_price_markup) / 100;
-
-              const totalWithMarkup = subtotal * materialMarkupMultiplier * priceMarkupMultiplier;
-              const unitCost = totalWithMarkup / file.quantity;
+              const totalFabricationCost = fabricationSubtotal * priceMarkupMultiplier;
+              const unitFabricationCost = totalFabricationCost / file.quantity;
 
               // Generate thumbnail for PDF export
               const preview = await generateDxfThumbnail(file.path, 80);
 
               updateFile(file.id, {
-                unitCost: Math.round(unitCost * 100) / 100,
-                totalCost: Math.round(totalWithMarkup * 100) / 100,
+                unitFabricationCost: Math.round(unitFabricationCost * 100) / 100,
+                totalFabricationCost: Math.round(totalFabricationCost * 100) / 100,
                 preview: preview || undefined, // Store base64 thumbnail
               });
             }
           }
         }
       }
+
+      // ✅ CALCULATE MATERIAL COSTS GROUPED BY MATERIAL TYPE
+      console.log('💰 Calculating material costs grouped by material type...');
+      const materialCostsByType: any[] = [];
+
+      for (const batch of batchedResult.batches) {
+        if (!batch.nestingResult.success || !batch.nestingResult.data) continue;
+
+        console.log(`Looking for material: name="${batch.materialGroup}", thickness=${batch.materialThickness}`);
+
+        // Find material from database
+        const batchMaterial = materials.find(
+          (m) => m.name === batch.materialGroup && m.thickness === batch.materialThickness
+        );
+
+        if (!batchMaterial) {
+          console.warn(`⚠️ Material not found for batch: ${batch.materialGroup} ${batch.materialThickness}mm`);
+          console.log('Available materials:', materials.map(m => ({ name: m.name, thickness: m.thickness })));
+          continue;
+        }
+
+        if (batchMaterial) {
+          // Calculate total area for this batch
+          const stripArea = (batch.nestingResult.data.stripWidth * batch.nestingResult.data.stripHeight) / 1_000_000; // m²
+
+          // Calculate material cost using existing function
+          const materialCost = calculateMaterialCost(
+            batch.nestingResult.data.stripWidth,
+            batch.nestingResult.data.stripHeight,
+            batchMaterial,
+            1 // quantity = 1 (tính cho 1 strip)
+          );
+
+          // Apply material markup
+          const materialMarkupMultiplier = 1 + (settings.default_material_markup || 0) / 100;
+          const totalCost = materialCost * materialMarkupMultiplier;
+
+          materialCostsByType.push({
+            materialGroup: batch.materialGroup,
+            grade: batchMaterial.grade,
+            thickness: batch.materialThickness,
+            area: Math.round(stripArea * 100) / 100, // Round to 2 decimals
+            costPerM2: Math.round((totalCost / stripArea) * 100) / 100,
+            totalCost: Math.round(totalCost * 100) / 100,
+            stripWidth: batch.nestingResult.data.stripWidth,
+            stripHeight: batch.nestingResult.data.stripHeight,
+          });
+        }
+      }
+
+      console.log('Material costs by type:', materialCostsByType);
+      setMaterialCostsByType(materialCostsByType);
 
       // ✅ SAVE BATCHED NESTING RESULTS TO STORE
       console.log('💾 Saving batched nesting results to store...');
@@ -287,18 +345,22 @@ export default function PartLibrary() {
     } finally {
       setIsCalculating(false);
     }
-  }, [files, updateFile, materials, machines, operations, setNestingResult, setBatchedNestingResults]);
+  }, [files, updateFile, materials, machines, operations, setNestingResult, setBatchedNestingResults, setMaterialCostsByType]);
 
   /**
    * Render Preview Cell (thumbnail + dimensions)
+   * Supports both single-part DXF (DxfThumbnail) and multi-part DXF (PartThumbnail)
    */
   const renderPreviewCell = (params: GridRenderCellParams<DxfFile>) => {
     const file = params.row;
     const dimensions = file.metadata?.dimensions;
 
+    // Check if this is a multi-part DXF with polygon data
+    const isMultiPart = file.isFromMultiPart && file.partPolygon;
+
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, alignItems: 'center', py: 1 }}>
-        {/* DxfThumbnail */}
+        {/* Thumbnail - use PartThumbnail for multi-part, DxfThumbnail for single-part */}
         <Box
           onClick={(e) => {
             e.stopPropagation();
@@ -318,7 +380,17 @@ export default function PartLibrary() {
             },
           }}
         >
-          <DxfThumbnail filePath={file.path} size={80} />
+          {isMultiPart && file.partPolygon ? (
+            <PartThumbnail
+              exterior={file.partPolygon.exterior}
+              holes={file.partPolygon.holes}
+              internalLines={file.partPolygon.internalLines}
+              boundingBox={file.partPolygon.boundingBox}
+              size={80}
+            />
+          ) : (
+            <DxfThumbnail filePath={file.path} size={80} version={file.editVersion} />
+          )}
         </Box>
 
         {/* Dimensions text only (below thumbnail) */}
@@ -372,7 +444,7 @@ export default function PartLibrary() {
         : [];
 
     return (
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, width: '100%', py: 1 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, width: '100%', py: 0.5, px: 0.5 }}>
         {/* Group Select */}
         <FormControl fullWidth size="small">
           <InputLabel>Group</InputLabel>
@@ -464,19 +536,6 @@ export default function PartLibrary() {
             ))}
           </Select>
         </FormControl>
-
-        {/* Material Markup */}
-        <TextField
-          fullWidth
-          size="small"
-          type="number"
-          label="Material Markup (%)"
-          value={file.materialMarkup || 0}
-          onChange={(e) => {
-            handleFileUpdate(file.id, { materialMarkup: Number(e.target.value) });
-          }}
-          inputProps={{ min: 0, step: 1 }}
-        />
       </Box>
     );
   };
@@ -556,8 +615,22 @@ export default function PartLibrary() {
       renderCell: renderPreviewCell,
     },
     {
+      field: 'cutLength',
+      headerName: t.partLibrary.cutLength + ' (mm)',
+      width: 120,
+      editable: false,
+      renderCell: (params: GridRenderCellParams<DxfFile>) => {
+        const cutLength = params.row.metadata?.cutLength;
+        return (
+          <Typography variant="body2">
+            {cutLength != null ? Math.round(cutLength) : 'N/A'}
+          </Typography>
+        );
+      },
+    },
+    {
       field: 'quantity',
-      headerName: 'Quantity',
+      headerName: t.partLibrary.quantity,
       width: 100,
       editable: true,
       type: 'number',
@@ -571,7 +644,7 @@ export default function PartLibrary() {
     },
     {
       field: 'material',
-      headerName: 'Material',
+      headerName: t.partLibrary.material,
       width: 300,
       sortable: false,
       renderCell: renderMaterialCell,
@@ -584,37 +657,56 @@ export default function PartLibrary() {
       renderCell: renderOperationsCell,
     },
     {
-      field: 'priceMarkup',
-      headerName: 'Price Markup (%)',
-      width: 150,
-      editable: true,
-      type: 'number',
-    },
-    {
-      field: 'unitCost',
-      headerName: 'Unit Cost ($)',
+      field: 'unitFabricationCost',
+      headerName: 'Unit Fab Cost',
       width: 120,
       editable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
-        const value = params.row.unitCost;
+        const value = params.row.unitFabricationCost;
         return (
           <Typography variant="body2">
-            {value != null ? `$${value.toFixed(2)}` : '$0.00'}
+            {value != null ? formatCurrency(value) : '0'}
           </Typography>
         );
       },
     },
     {
-      field: 'totalCost',
-      headerName: 'Total Cost ($)',
+      field: 'totalFabricationCost',
+      headerName: 'Total Fab Cost',
       width: 120,
       editable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
-        const value = params.row.totalCost;
+        const value = params.row.totalFabricationCost;
         return (
           <Typography variant="body2">
-            {value != null ? `$${value.toFixed(2)}` : '$0.00'}
+            {value != null ? formatCurrency(value) : '0'}
           </Typography>
+        );
+      },
+    },
+    {
+      field: 'actions',
+      headerName: t.common.actions,
+      width: 100,
+      sortable: false,
+      filterable: false,
+      renderCell: (params: GridRenderCellParams<DxfFile>) => {
+        const file = params.row;
+        return (
+          <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+            <Tooltip title="Edit DXF in CAD Editor">
+              <IconButton
+                color="primary"
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditFilePath(file.path);
+                }}
+              >
+                <EditIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
         );
       },
     },
@@ -625,7 +717,7 @@ export default function PartLibrary() {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
         <CircularProgress />
-        <Typography sx={{ ml: 2 }}>Loading materials and machines...</Typography>
+        <Typography sx={{ ml: 2 }}>{t.common.loading}</Typography>
       </Box>
     );
   }
@@ -639,9 +731,19 @@ export default function PartLibrary() {
       <Paper sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
           <Typography variant="h5">
-            Part Library - Configuration & Costing
+            {t.partLibrary.title}
           </Typography>
-          <Button
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Button
+              variant="outlined"
+              color="info"
+              startIcon={<MonetizationOnIcon />}
+              onClick={() => setShowEditCost(true)}
+              disabled={validFiles.every(f => !f.totalFabricationCost)}
+            >
+              {t.partLibrary.editCost}
+            </Button>
+            <Button
             variant="contained"
             color="primary"
             size="large"
@@ -649,8 +751,9 @@ export default function PartLibrary() {
             onClick={handleRunNestingAndCalculateCost}
             disabled={isCalculating || validFiles.length === 0}
           >
-            {isCalculating ? 'Calculating...' : 'Run Nesting & Calculate Cost'}
+            {isCalculating ? t.upload.processingStatus : t.partLibrary.runNesting}
           </Button>
+          </Box>
         </Box>
         <Typography variant="body2" color="text.secondary" gutterBottom>
           Configure materials, machines, and operations for each part. Click "Run Nesting & Calculate Cost" to process batches and calculate real costs.
@@ -676,7 +779,7 @@ export default function PartLibrary() {
         {validFiles.length === 0 ? (
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flexGrow: 1, gap: 2 }}>
             <Typography color="text.secondary" variant="h6">
-              No parts uploaded yet. Please upload DXF files first.
+              {t.partLibrary.noFiles}
             </Typography>
           </Box>
         ) : (
@@ -685,7 +788,7 @@ export default function PartLibrary() {
             columns={columns}
             checkboxSelection
             disableRowSelectionOnClick
-            rowHeight={120}
+            rowHeight={160}
             processRowUpdate={(newRow) => {
               handleFileUpdate(newRow.id, newRow);
               return newRow;
@@ -718,8 +821,7 @@ export default function PartLibrary() {
             <strong>Total Quantity:</strong> {validFiles.reduce((sum, f) => sum + (f.quantity || 0), 0)}
           </Typography>
           <Typography variant="h6" color="primary">
-            <strong>Grand Total:</strong> $
-            {validFiles.reduce((sum, f) => sum + (f.totalCost || 0), 0).toFixed(2)}
+            <strong>Total Fabrication:</strong> {formatCurrency(validFiles.reduce((sum, f) => sum + (f.totalFabricationCost || 0), 0))}
           </Typography>
         </Box>
       </Paper>
@@ -729,6 +831,39 @@ export default function PartLibrary() {
         file={previewFile}
         open={!!previewFile}
         onClose={() => setPreviewFile(null)}
+      />
+
+      {/* DXF Repair Editor Dialog */}
+      <DxfRepairDialog
+        open={!!editFilePath}
+        filePath={editFilePath}
+        onClose={() => setEditFilePath(null)}
+        onSave={() => {
+          // Legacy callback
+          setEditFilePath(null);
+        }}
+        onSaveComplete={(savedFilePath, partIndex) => {
+          // Refresh file data after save
+          console.log('PartLibrary: onSaveComplete', { savedFilePath, partIndex });
+
+          if (partIndex !== undefined) {
+            // Multi-part DXF - re-parse all parts
+            reparseMultiPartDxf(savedFilePath);
+          } else {
+            // Single file - increment editVersion to force thumbnail refresh
+            const file = files.find((f) => f.path === savedFilePath);
+            if (file) {
+              updateFile(file.id, { editVersion: (file.editVersion || 0) + 1 });
+            }
+          }
+          setEditFilePath(null);
+        }}
+      />
+
+      {/* Edit Cost Panel */}
+      <EditCostPanel
+        open={showEditCost}
+        onClose={() => setShowEditCost(false)}
       />
     </Box>
   );

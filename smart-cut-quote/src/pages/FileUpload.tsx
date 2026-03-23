@@ -2,54 +2,106 @@
  * File Upload page - Stage 2
  * Upload DXF files with drag-drop and live preview
  * Combined upload and preview functionality
+ * Supports multi-part DXF detection and splitting
  */
 
-import React, { useState, useEffect } from 'react';
-import { Box, Typography, Button, Grid, Paper, Alert } from '@mui/material';
+import { useState, useEffect } from 'react';
+import { Box, Typography, Paper, Alert, CircularProgress, Snackbar, Button } from '@mui/material';
+import CallSplitIcon from '@mui/icons-material/CallSplit';
 import { useNavigate } from 'react-router-dom';
 import { listen } from '@tauri-apps/api/event';
-import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import FileUploadButton from '../components/FileList/FileUploadButton';
 import FileListGrid from '../components/FileList/FileListGrid';
 import DxfViewer from '../components/Viewer/DxfViewer';
+import PartViewer from '../components/Viewer/PartViewer';
+import { MultiPartPreviewContainer } from '../components/SplitPreview';
 import { useQuoteStore } from '../stores/quoteStore';
+import { processAndSplitDxfFiles, DxfAnalysisResult } from '../services/dxfPartSplitterService';
+import { useI18n } from '../i18n';
 
 export default function FileUpload() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const files = useQuoteStore((state) => state.files);
   const addFiles = useQuoteStore((state) => state.addFiles);
+  // Use store for analysis results (persisted across page navigation)
+  const dxfAnalysisResults = useQuoteStore((state) => state.dxfAnalysisResults);
+  const addDxfAnalysisResults = useQuoteStore((state) => state.addDxfAnalysisResults);
+  // Use store for Split Preview toggle state (persisted across page navigation)
+  const showSplitPreview = useQuoteStore((state) => state.showSplitPreview);
+  const setShowSplitPreview = useQuoteStore((state) => state.setShowSplitPreview);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [snackbar, setSnackbar] = useState<{ open: boolean; message: string }>({
+    open: false,
+    message: '',
+  });
+
+  // Process dropped files with multi-part detection
+  const handleDroppedFiles = async (paths: string[]) => {
+    // Filter only .dxf files
+    const dxfPaths = paths.filter((path) => path.toLowerCase().endsWith('.dxf'));
+
+    if (dxfPaths.length === 0) {
+      setDragActive(false);
+      return;
+    }
+
+    setProcessing(true);
+
+    try {
+      // Process and split multi-part DXF files
+      const { files: newFiles, analysisResults } = await processAndSplitDxfFiles(dxfPaths);
+
+      // Check for multi-part files and show notification
+      let multiPartCount = 0;
+      let totalPartsCreated = 0;
+      for (const [, analysis] of analysisResults) {
+        if (analysis.isMultiPart) {
+          multiPartCount++;
+          totalPartsCreated += analysis.partCount;
+        }
+      }
+
+      addFiles(newFiles);
+
+      // Store analysis results in quoteStore (persisted across page navigation)
+      addDxfAnalysisResults(analysisResults);
+
+      // Auto-select first file
+      if (newFiles.length > 0) {
+        setSelectedFileId(newFiles[0].id);
+      }
+
+      // Show notification if multi-part files were detected
+      if (multiPartCount > 0) {
+        setSnackbar({
+          open: true,
+          message: `Detected ${multiPartCount} multi-part file(s), split into ${totalPartsCreated} separate parts`,
+        });
+        // Auto-enable Split Preview for multi-part files
+        setShowSplitPreview(true);
+      } else {
+        // Auto-disable Split Preview for single-part files
+        setShowSplitPreview(false);
+      }
+    } catch (error) {
+      console.error('Error processing DXF files:', error);
+      setSnackbar({
+        open: true,
+        message: `Error processing files: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    } finally {
+      setProcessing(false);
+      setDragActive(false);
+    }
+  };
 
   useEffect(() => {
     // Listen for file-drop event from Tauri
     const unlisten = listen<string[]>('tauri://file-drop', (event) => {
-      const paths = event.payload;
-
-      // Filter only .dxf files
-      const dxfPaths = paths.filter(path => path.toLowerCase().endsWith('.dxf'));
-
-      if (dxfPaths.length > 0) {
-        const newFiles = dxfPaths.map(path => ({
-          id: `file-${Date.now()}-${Math.random()}`,
-          name: path.split(/[/\\]/).pop() || path,
-          path: path,
-          size: 0, // Will be updated later if needed
-          quantity: 1,
-          operations: [],
-          status: 'pending' as const,
-          selected: true, // Select by default
-        }));
-
-        addFiles(newFiles);
-
-        // Auto-select first dropped file
-        if (newFiles.length > 0) {
-          setSelectedFileId(newFiles[0].id);
-        }
-      }
-
-      setDragActive(false);
+      handleDroppedFiles(event.payload);
     });
 
     // Listen for drag hover
@@ -62,9 +114,9 @@ export default function FileUpload() {
     });
 
     return () => {
-      unlisten.then(fn => fn());
-      unlistenDragOver.then(fn => fn());
-      unlistenDragCancelled.then(fn => fn());
+      unlisten.then((fn) => fn());
+      unlistenDragOver.then((fn) => fn());
+      unlistenDragCancelled.then((fn) => fn());
     };
   }, [addFiles]);
 
@@ -75,24 +127,134 @@ export default function FileUpload() {
     }
   }, [files, selectedFileId]);
 
-  const handleNext = () => {
+  // Auto-switch view mode when selecting different file types (multi-part vs single-part)
+  useEffect(() => {
+    if (!selectedFileId) return;
+
+    const file = files.find(f => f.id === selectedFileId);
+    if (!file) return;
+
+    // If switching to a multi-part file, auto-enable Split Preview
+    // If switching to a single-part file, auto-disable Split Preview
+    const isMultiPart = file.isFromMultiPart === true;
+    setShowSplitPreview(isMultiPart);
+  }, [selectedFileId, files, setShowSplitPreview]);
+
+  const _handleNext = () => {
     if (files.length > 0) {
       navigate('/healing');
     }
   };
 
+  // Handle analysis results from FileUploadButton
+  const handleFilesUploaded = (newAnalysisResults: Map<string, DxfAnalysisResult>, hasMultiPart: boolean) => {
+    // Store in quoteStore (persisted across page navigation)
+    addDxfAnalysisResults(newAnalysisResults);
+
+    // Auto-enable/disable Split Preview based on multi-part detection
+    setShowSplitPreview(hasMultiPart);
+  };
+
   const selectedFile = files.find(f => f.id === selectedFileId);
+
+  // Debug: Log when selectedFile or partPolygon changes
+  useEffect(() => {
+    if (selectedFile?.isFromMultiPart) {
+      console.log('🔍 FileUpload selectedFile updated:', {
+        id: selectedFile.id,
+        name: selectedFile.name,
+        partIndex: selectedFile.partIndex,
+        detectionId: selectedFile.detectionId,
+        hasPartPolygon: !!selectedFile.partPolygon,
+        exteriorLength: selectedFile.partPolygon?.exterior?.length || 0,
+        boundingBox: selectedFile.partPolygon?.boundingBox,
+        // Log first 3 exterior points to verify shape
+        exteriorPreview: selectedFile.partPolygon?.exterior?.slice(0, 3),
+        internalLinesCount: selectedFile.partPolygon?.internalLines?.length || 0,
+      });
+    }
+  }, [selectedFile, selectedFile?.partPolygon]);
+
+  // Get analysis result for selected file (if it's from a multi-part DXF)
+  // Use store instead of local state for persistence
+  const selectedFileAnalysis = selectedFile?.originalFilePath
+    ? dxfAnalysisResults.get(selectedFile.originalFilePath)
+    : selectedFile?.path
+    ? dxfAnalysisResults.get(selectedFile.path)
+    : undefined;
+
+  // Get all parts from the same multi-part file, sorted by partIndex
+  const getPartsFromSameFile = () => {
+    if (!selectedFile?.isFromMultiPart || !selectedFile.parentFileId) return [];
+    return files
+      .filter(f => f.parentFileId === selectedFile.parentFileId || f.id === selectedFile.parentFileId)
+      .sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0)); // Sort by partIndex for consistent order
+  };
+
+  const siblingParts = getPartsFromSameFile();
+
+  // Filter to only parts with partPolygon (for consistent indexing)
+  const siblingPartsWithPolygon = siblingParts.filter(f => f.partPolygon);
+
+  // Find selected part index within FILTERED sibling parts (for sync with SplitPreview)
+  const selectedPartIndexInSiblings = siblingPartsWithPolygon.findIndex(f => f.id === selectedFileId);
+
+  // Handler for when SplitPreview changes part selection (uses FILTERED list)
+  const handleSplitPreviewPartChange = (partIndex: number) => {
+    const targetFile = siblingPartsWithPolygon[partIndex];
+    if (targetFile) {
+      setSelectedFileId(targetFile.id);
+    }
+  };
+
+  // Check if we can show split preview (need originalDxfData and parts with polygon data)
+  const canShowSplitPreview = selectedFile?.isFromMultiPart &&
+    selectedFileAnalysis?.originalDxfData &&
+    siblingPartsWithPolygon.length > 0;
+
+  // Debug log
+  console.log('Split Preview Debug:', {
+    selectedFileId,
+    isFromMultiPart: selectedFile?.isFromMultiPart,
+    originalFilePath: selectedFile?.originalFilePath,
+    filePath: selectedFile?.path,
+    parentFileId: selectedFile?.parentFileId,
+    hasAnalysis: !!selectedFileAnalysis,
+    hasOriginalDxfData: !!selectedFileAnalysis?.originalDxfData,
+    siblingPartsCount: siblingParts.length,
+    siblingPartsWithPolygonCount: siblingPartsWithPolygon.length,
+    siblingPartsInfo: siblingPartsWithPolygon.map(f => ({
+      id: f.id,
+      partIndex: f.partIndex,
+      detectionId: f.detectionId,
+      name: f.name,
+      exteriorLength: f.partPolygon?.exterior?.length,
+    })),
+    canShowSplitPreview,
+    dxfAnalysisResultsSize: dxfAnalysisResults.size,
+    dxfAnalysisResultsKeys: Array.from(dxfAnalysisResults.keys()),
+  });
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexShrink: 0 }}>
-        <Typography variant="h4">File Upload & Preview</Typography>
-        <FileUploadButton />
+        <Typography variant="h4">{t.upload.title}</Typography>
+        <FileUploadButton onFilesUploaded={handleFilesUploaded} />
       </Box>
 
       {dragActive && (
         <Alert severity="info" sx={{ mb: 2, flexShrink: 0 }}>
-          Drop DXF files here to upload
+          {t.upload.dropzone}
+        </Alert>
+      )}
+
+      {processing && (
+        <Alert
+          severity="info"
+          icon={<CircularProgress size={20} />}
+          sx={{ mb: 2, flexShrink: 0 }}
+        >
+          {t.upload.processing}
         </Alert>
       )}
 
@@ -100,7 +262,7 @@ export default function FileUpload() {
         {/* Left column: File List */}
         <Box sx={{ flex: '0 0 42%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <Typography variant="h6" gutterBottom sx={{ px: 2 }}>
-            Uploaded Files
+            {t.upload.uploadedFiles}
           </Typography>
           <Box sx={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             <FileListGrid
@@ -113,9 +275,33 @@ export default function FileUpload() {
         {/* Right column: DXF Preview */}
         <Box sx={{ flex: '1 1 58%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <Paper sx={{ p: 2, flexGrow: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            <Typography variant="h6" gutterBottom>
-              Preview
-            </Typography>
+            {/* Preview Header */}
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+              <Typography variant="h6">
+                {t.upload.preview}
+                {selectedFile?.isFromMultiPart && (
+                  <Typography
+                    component="span"
+                    variant="caption"
+                    sx={{ ml: 1, color: 'primary.main' }}
+                  >
+                    (Part {(selectedFile.partIndex ?? 0) + 1} from multi-part DXF)
+                  </Typography>
+                )}
+              </Typography>
+              {canShowSplitPreview && (
+                <Button
+                  size="small"
+                  variant={showSplitPreview ? 'contained' : 'outlined'}
+                  startIcon={<CallSplitIcon />}
+                  onClick={() => setShowSplitPreview(!showSplitPreview)}
+                >
+                  {showSplitPreview ? t.upload.simpleView : t.upload.splitPreview}
+                </Button>
+              )}
+            </Box>
+
+            {/* Preview Content */}
             <Box
               sx={{
                 flexGrow: 1,
@@ -123,7 +309,7 @@ export default function FileUpload() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                border: '2px dashed #ccc',
+                border: showSplitPreview ? 'none' : '2px dashed #ccc',
                 borderRadius: 1,
                 overflow: 'hidden',
                 position: 'relative',
@@ -131,12 +317,52 @@ export default function FileUpload() {
               }}
             >
               {selectedFile ? (
-                <Box sx={{ width: '100%', height: '100%', position: 'absolute', inset: 0 }}>
-                  <DxfViewer
-                    filePath={selectedFile.path}
-                    fileId={selectedFile.id}
+                showSplitPreview && canShowSplitPreview && selectedFileAnalysis?.originalDxfData ? (
+                  // Use MultiPartPreviewContainer for split preview mode
+                  // Key includes editVersion and bbox dimensions to force re-render when file is edited
+                  <MultiPartPreviewContainer
+                    key={`split-${selectedFile.id}-${selectedFile.editVersion || 0}-${siblingPartsWithPolygon.map(f =>
+                      `${f.editVersion || 0}-${f.partPolygon?.exterior?.length}-${f.detectionId}-${f.partPolygon?.boundingBox?.width?.toFixed(1)}-${f.partPolygon?.boundingBox?.height?.toFixed(1)}`
+                    ).join('-')}`}
+                    parts={siblingPartsWithPolygon.map((f, idx) => ({
+                      id: f.partIndex ?? idx,
+                      detectionId: f.detectionId, // Pass detection ID for partEntityMapping lookup
+                      exterior: f.partPolygon!.exterior,
+                      holes: f.partPolygon!.holes,
+                      internalLines: f.partPolygon!.internalLines || [],
+                      boundingBox: f.partPolygon!.boundingBox,
+                      fileId: f.id, // Pass file ID for syncing configuration to quoteStore
+                    }))}
+                    originalDxfData={selectedFileAnalysis.originalDxfData}
+                    fileName={selectedFile.name}
+                    selectedPartIndex={selectedPartIndexInSiblings >= 0 ? selectedPartIndexInSiblings : 0}
+                    onPartIndexChange={handleSplitPreviewPartChange}
                   />
-                </Box>
+                ) : selectedFile.isFromMultiPart && selectedFile.partPolygon ? (
+                  // Use PartViewer for multi-part DXF parts (simple view)
+                  // Key includes editVersion to force re-mount when file is edited in DXF Editor
+                  <PartViewer
+                    key={`part-${selectedFile.id}-${selectedFile.editVersion || 0}-${selectedFile.partPolygon.exterior.length}-${selectedFile.partPolygon.boundingBox?.width}`}
+                    exterior={selectedFile.partPolygon.exterior}
+                    holes={selectedFile.partPolygon.holes}
+                    internalLines={selectedFile.partPolygon.internalLines}
+                    boundingBox={selectedFile.partPolygon.boundingBox}
+                    label={selectedFile.name}
+                    width={500}
+                    height={400}
+                    showDimensions={true}
+                  />
+                ) : (
+                  // Use DxfViewer for regular DXF files
+                  // Key includes editVersion to force re-mount when file is edited in DXF Editor
+                  <Box sx={{ width: '100%', height: '100%', position: 'absolute', inset: 0 }}>
+                    <DxfViewer
+                      key={`dxf-${selectedFile.id}-${selectedFile.editVersion || 0}`}
+                      filePath={selectedFile.path}
+                      fileId={selectedFile.id}
+                    />
+                  </Box>
+                )
               ) : (
                 <Typography variant="body1" color="text.secondary">
                   {files.length === 0
@@ -149,6 +375,14 @@ export default function FileUpload() {
         </Box>
       </Box>
 
+      {/* Snackbar for notifications */}
+      <Snackbar
+        open={snackbar.open}
+        autoHideDuration={5000}
+        onClose={() => setSnackbar({ ...snackbar, open: false })}
+        message={snackbar.message}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
     </Box>
   );
 }

@@ -3,7 +3,7 @@
  * Displays a list of pending tasks with real data integration
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import {
   Card,
   CardContent,
@@ -44,25 +44,36 @@ import {
 import { Task, TaskPriority, TaskCategory, CreateTaskInput, UpdateTaskInput } from '../../types/task';
 import { getAllTasks, completeTask, createTask, updateTask } from '../../services/database/taskRepository';
 import { useQuoteStore } from '../../stores/quoteStore';
+import { useI18n } from '../../i18n';
 
-// Priority color mapping
-const PRIORITY_CONFIG = {
-  urgent: { color: 'error' as const, icon: '🔴', label: 'Urgent' },
-  high: { color: 'warning' as const, icon: '🟡', label: 'High' },
-  normal: { color: 'success' as const, icon: '🟢', label: 'Normal' },
-  low: { color: 'info' as const, icon: '🔵', label: 'Low' },
-};
-
-// Category labels
-const CATEGORY_LABELS: Record<TaskCategory, string> = {
-  follow_up: 'Follow Up',
-  production: 'Production',
-  client_relation: 'Client Relations',
-  system_maintenance: 'System',
-  general: 'General',
+// Priority color mapping (labels will be set inside component with i18n)
+const PRIORITY_COLORS = {
+  urgent: { color: 'error' as const, icon: '🔴' },
+  high: { color: 'warning' as const, icon: '🟡' },
+  normal: { color: 'success' as const, icon: '🟢' },
+  low: { color: 'info' as const, icon: '🔵' },
 };
 
 export default function TasksList() {
+  const { t } = useI18n();
+
+  // Priority labels (inside component for i18n access)
+  const PRIORITY_CONFIG = {
+    urgent: { ...PRIORITY_COLORS.urgent, label: t.tasks.priorityUrgent },
+    high: { ...PRIORITY_COLORS.high, label: t.tasks.priorityHigh },
+    normal: { ...PRIORITY_COLORS.normal, label: t.tasks.priorityNormal },
+    low: { ...PRIORITY_COLORS.low, label: t.tasks.priorityLow },
+  };
+
+  // Category labels (inside component for i18n access)
+  const CATEGORY_LABELS: Record<TaskCategory, string> = {
+    follow_up: t.tasks.categoryFollowUp,
+    production: t.tasks.categoryProduction,
+    client_relation: t.tasks.categoryClientRelation,
+    system_maintenance: t.tasks.categorySystem,
+    general: t.tasks.categoryGeneral,
+  };
+
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filteredTasks, setFilteredTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
@@ -273,7 +284,7 @@ export default function TasksList() {
         <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
           {/* Header with search and actions */}
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-            <Typography variant="h6">Pending Tasks ({filteredTasks.length})</Typography>
+            <Typography variant="h6">{t.tasks.title} ({filteredTasks.length})</Typography>
             <Stack direction="row" spacing={1}>
               <Tooltip title="Toggle filters">
                 <IconButton
@@ -305,7 +316,7 @@ export default function TasksList() {
                 </IconButton>
               </Tooltip>
               <Button size="small" startIcon={<AddIcon />} onClick={handleOpenDialog} variant="outlined">
-                Add Task
+                {t.tasks.addTask}
               </Button>
             </Stack>
           </Box>
@@ -327,17 +338,17 @@ export default function TasksList() {
             <Box sx={{ mb: 2, p: 2, bgcolor: 'background.default', borderRadius: 1 }}>
               <Stack spacing={2}>
                 <FormControl size="small" fullWidth>
-                  <InputLabel>Priority</InputLabel>
+                  <InputLabel>{t.tasks.priority}</InputLabel>
                   <Select
                     value={priorityFilter}
                     onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | 'all')}
-                    label="Priority"
+                    label={t.tasks.priority}
                   >
-                    <MenuItem value="all">All Priorities</MenuItem>
-                    <MenuItem value="urgent">🔴 Urgent</MenuItem>
-                    <MenuItem value="high">🟡 High</MenuItem>
-                    <MenuItem value="normal">🟢 Normal</MenuItem>
-                    <MenuItem value="low">🔵 Low</MenuItem>
+                    <MenuItem value="all">{t.tasks.allPriorities}</MenuItem>
+                    <MenuItem value="urgent">🔴 {t.tasks.priorityUrgent}</MenuItem>
+                    <MenuItem value="high">🟡 {t.tasks.priorityHigh}</MenuItem>
+                    <MenuItem value="normal">🟢 {t.tasks.priorityNormal}</MenuItem>
+                    <MenuItem value="low">🔵 {t.tasks.priorityLow}</MenuItem>
                   </Select>
                 </FormControl>
                 <FormControl size="small" fullWidth>
@@ -348,11 +359,11 @@ export default function TasksList() {
                     label="Category"
                   >
                     <MenuItem value="all">All Categories</MenuItem>
-                    <MenuItem value="follow_up">Follow Up</MenuItem>
-                    <MenuItem value="production">Production</MenuItem>
-                    <MenuItem value="client_relation">Client Relations</MenuItem>
-                    <MenuItem value="system_maintenance">System Maintenance</MenuItem>
-                    <MenuItem value="general">General</MenuItem>
+                    <MenuItem value="follow_up">{t.tasks.categoryFollowUp}</MenuItem>
+                    <MenuItem value="production">{t.tasks.categoryProduction}</MenuItem>
+                    <MenuItem value="client_relation">{t.tasks.categoryClientRelation}</MenuItem>
+                    <MenuItem value="system_maintenance">{t.tasks.categorySystem}</MenuItem>
+                    <MenuItem value="general">{t.tasks.categoryGeneral}</MenuItem>
                   </Select>
                 </FormControl>
                 {activeFiltersCount > 0 && (
@@ -378,14 +389,14 @@ export default function TasksList() {
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flexGrow: 1 }}>
               <Typography variant="body2" color="text.secondary">
                 {tasks.length === 0
-                  ? 'No pending tasks. Great job!'
+                  ? t.tasks.emptyState
                   : 'No tasks match your filters.'}
               </Typography>
             </Box>
           ) : (
             <List sx={{ mt: 1, flexGrow: 1, overflow: 'auto' }}>
               {filteredTasks.map((task, index) => (
-                <React.Fragment key={task.id}>
+                <Fragment key={task.id}>
                   <ListItem
                     dense
                     secondaryAction={
@@ -456,7 +467,7 @@ export default function TasksList() {
                     />
                   </ListItem>
                   {index < filteredTasks.length - 1 && <Divider />}
-                </React.Fragment>
+                </Fragment>
               ))}
             </List>
           )}
@@ -465,11 +476,11 @@ export default function TasksList() {
 
       {/* Add Task Dialog */}
       <Dialog open={dialogOpen} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>Add New Task</DialogTitle>
+        <DialogTitle>{t.tasks.addNewTask}</DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
             <TextField
-              label="Task Title"
+              label={t.tasks.taskTitle}
               fullWidth
               value={newTask.title}
               onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
@@ -477,7 +488,7 @@ export default function TasksList() {
               autoFocus
             />
             <TextField
-              label="Description"
+              label={t.tasks.description}
               fullWidth
               multiline
               rows={3}
@@ -486,16 +497,16 @@ export default function TasksList() {
             />
             <Stack direction="row" spacing={2}>
               <FormControl fullWidth>
-                <InputLabel>Priority</InputLabel>
+                <InputLabel>{t.tasks.priority}</InputLabel>
                 <Select
                   value={newTask.priority}
                   onChange={(e) => setNewTask({ ...newTask, priority: e.target.value as TaskPriority })}
-                  label="Priority"
+                  label={t.tasks.priority}
                 >
-                  <MenuItem value="urgent">🔴 Urgent</MenuItem>
-                  <MenuItem value="high">🟡 High</MenuItem>
-                  <MenuItem value="normal">🟢 Normal</MenuItem>
-                  <MenuItem value="low">🔵 Low</MenuItem>
+                  <MenuItem value="urgent">🔴 {t.tasks.priorityUrgent}</MenuItem>
+                  <MenuItem value="high">🟡 {t.tasks.priorityHigh}</MenuItem>
+                  <MenuItem value="normal">🟢 {t.tasks.priorityNormal}</MenuItem>
+                  <MenuItem value="low">🔵 {t.tasks.priorityLow}</MenuItem>
                 </Select>
               </FormControl>
               <FormControl fullWidth>
@@ -505,16 +516,16 @@ export default function TasksList() {
                   onChange={(e) => setNewTask({ ...newTask, category: e.target.value as TaskCategory })}
                   label="Category"
                 >
-                  <MenuItem value="follow_up">Follow Up</MenuItem>
-                  <MenuItem value="production">Production</MenuItem>
-                  <MenuItem value="client_relation">Client Relations</MenuItem>
-                  <MenuItem value="system_maintenance">System Maintenance</MenuItem>
-                  <MenuItem value="general">General</MenuItem>
+                  <MenuItem value="follow_up">{t.tasks.categoryFollowUp}</MenuItem>
+                  <MenuItem value="production">{t.tasks.categoryProduction}</MenuItem>
+                  <MenuItem value="client_relation">{t.tasks.categoryClientRelation}</MenuItem>
+                  <MenuItem value="system_maintenance">{t.tasks.categorySystem}</MenuItem>
+                  <MenuItem value="general">{t.tasks.categoryGeneral}</MenuItem>
                 </Select>
               </FormControl>
             </Stack>
             <TextField
-              label="Due Date"
+              label={t.tasks.dueDate}
               type="date"
               fullWidth
               value={newTask.dueDate ? new Date(newTask.dueDate).toISOString().split('T')[0] : ''}
@@ -532,21 +543,21 @@ export default function TasksList() {
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseDialog}>Cancel</Button>
+          <Button onClick={handleCloseDialog}>{t.common.cancel}</Button>
           <Button onClick={handleCreateTask} variant="contained" disabled={!newTask.title.trim()}>
-            Create Task
+            {t.tasks.addTask}
           </Button>
         </DialogActions>
       </Dialog>
 
       {/* Edit Task Dialog */}
       <Dialog open={editDialogOpen} onClose={handleCloseEditDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>Edit Task</DialogTitle>
+        <DialogTitle>{t.tasks.editTask}</DialogTitle>
         <DialogContent>
           {editingTask && (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
               <TextField
-                label="Task Title"
+                label={t.tasks.taskTitle}
                 fullWidth
                 value={editingTask.title}
                 onChange={(e) => setEditingTask({ ...editingTask, title: e.target.value })}
@@ -554,7 +565,7 @@ export default function TasksList() {
                 autoFocus
               />
               <TextField
-                label="Description"
+                label={t.tasks.description}
                 fullWidth
                 multiline
                 rows={3}
@@ -563,18 +574,18 @@ export default function TasksList() {
               />
               <Stack direction="row" spacing={2}>
                 <FormControl fullWidth>
-                  <InputLabel>Priority</InputLabel>
+                  <InputLabel>{t.tasks.priority}</InputLabel>
                   <Select
                     value={editingTask.priority}
                     onChange={(e) =>
                       setEditingTask({ ...editingTask, priority: e.target.value as TaskPriority })
                     }
-                    label="Priority"
+                    label={t.tasks.priority}
                   >
-                    <MenuItem value="urgent">🔴 Urgent</MenuItem>
-                    <MenuItem value="high">🟡 High</MenuItem>
-                    <MenuItem value="normal">🟢 Normal</MenuItem>
-                    <MenuItem value="low">🔵 Low</MenuItem>
+                    <MenuItem value="urgent">🔴 {t.tasks.priorityUrgent}</MenuItem>
+                    <MenuItem value="high">🟡 {t.tasks.priorityHigh}</MenuItem>
+                    <MenuItem value="normal">🟢 {t.tasks.priorityNormal}</MenuItem>
+                    <MenuItem value="low">🔵 {t.tasks.priorityLow}</MenuItem>
                   </Select>
                 </FormControl>
                 <FormControl fullWidth>
@@ -586,16 +597,16 @@ export default function TasksList() {
                     }
                     label="Category"
                   >
-                    <MenuItem value="follow_up">Follow Up</MenuItem>
-                    <MenuItem value="production">Production</MenuItem>
-                    <MenuItem value="client_relation">Client Relations</MenuItem>
-                    <MenuItem value="system_maintenance">System Maintenance</MenuItem>
-                    <MenuItem value="general">General</MenuItem>
+                    <MenuItem value="follow_up">{t.tasks.categoryFollowUp}</MenuItem>
+                    <MenuItem value="production">{t.tasks.categoryProduction}</MenuItem>
+                    <MenuItem value="client_relation">{t.tasks.categoryClientRelation}</MenuItem>
+                    <MenuItem value="system_maintenance">{t.tasks.categorySystem}</MenuItem>
+                    <MenuItem value="general">{t.tasks.categoryGeneral}</MenuItem>
                   </Select>
                 </FormControl>
               </Stack>
               <TextField
-                label="Due Date"
+                label={t.tasks.dueDate}
                 type="date"
                 fullWidth
                 value={
@@ -619,13 +630,13 @@ export default function TasksList() {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseEditDialog}>Cancel</Button>
+          <Button onClick={handleCloseEditDialog}>{t.common.cancel}</Button>
           <Button
             onClick={handleUpdateTask}
             variant="contained"
             disabled={!editingTask || !editingTask.title.trim()}
           >
-            Update Task
+            {t.common.save}
           </Button>
         </DialogActions>
       </Dialog>
