@@ -9,6 +9,7 @@ import { Button, CircularProgress, Snackbar } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useQuoteStore } from '../../stores/quoteStore';
+import { useI18n } from '../../i18n';
 import { processAndSplitDxfFiles, DxfAnalysisResult } from '../../services/dxfPartSplitterService';
 
 interface FileUploadButtonProps {
@@ -17,6 +18,7 @@ interface FileUploadButtonProps {
 }
 
 export default function FileUploadButton({ onFilesUploaded }: FileUploadButtonProps) {
+  const { t } = useI18n();
   const [loading, setLoading] = useState(false);
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string }>({
     open: false,
@@ -96,7 +98,7 @@ export default function FileUploadButton({ onFilesUploaded }: FileUploadButtonPr
         onClick={handleUpload}
         disabled={loading}
       >
-        {loading ? 'Processing...' : 'Upload DXF Files'}
+        {loading ? t.upload.processing : t.upload.uploadButton}
       </Button>
       <Snackbar
         open={snackbar.open}

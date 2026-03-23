@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import { useI18n } from '../../i18n';
 import {
   Table,
   TableBody,
@@ -49,6 +50,7 @@ interface FileValidationStatus {
 }
 
 export default function FileListGrid({ selectedFileId, onSelectFile }: FileListGridProps) {
+  const { t } = useI18n();
   const files = useQuoteStore((state) => state.files);
   const removeFile = useQuoteStore((state) => state.removeFile);
   const updateFile = useQuoteStore((state) => state.updateFile);
@@ -205,7 +207,7 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
 
   const formatSize = (dimensions?: { width: number; height: number }) => {
     if (!dimensions) {
-      return 'Calculating...';
+      return t.common.loading;
     }
     return `${dimensions.width.toFixed(2)} × ${dimensions.height.toFixed(2)}`;
   };
@@ -214,7 +216,7 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
     return (
       <Paper sx={{ p: 3, textAlign: 'center' }}>
         <Typography variant="body1" color="text.secondary">
-          No files uploaded yet. Click "Upload DXF Files" to get started.
+          {t.upload.noFiles}
         </Typography>
       </Paper>
     );
