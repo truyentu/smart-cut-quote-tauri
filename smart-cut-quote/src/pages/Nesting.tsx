@@ -36,6 +36,15 @@ import { runNestingWorkflow } from '../services/nestingService';
 import { getNestingSettings, saveNestingSettings } from '../services/database';
 import SvgViewer from '../components/Viewer/SvgViewer';
 import { useI18n } from '../i18n';
+import SaveIcon from '@mui/icons-material/Save';
+import {
+  calculateMaterialCost,
+  getSettings,
+} from '../services/pricingServiceV2';
+import {
+  getAllMaterials,
+  MaterialStock,
+} from '../services/database';
 
 export default function Nesting() {
   const { t } = useI18n();
@@ -44,6 +53,8 @@ export default function Nesting() {
   const nestingSvgUrl = useQuoteStore((state) => state.nestingSvgUrl);
   const nestingResult = useQuoteStore((state) => state.nestingResult);
   const setNestingResult = useQuoteStore((state) => state.setNestingResult);
+  const materialCostsByType = useQuoteStore((state) => state.materialCostsByType);
+  const setMaterialCostsByType = useQuoteStore((state) => state.setMaterialCostsByType);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +65,9 @@ export default function Nesting() {
   const [enableMultiBin, setEnableMultiBin] = useState(false);
   const [sheetWidth, setSheetWidth] = useState<number>(2440);
   const [selectedBin, setSelectedBin] = useState<number>(0);
+  const [applying, setApplying] = useState(false);
+  const [applySuccess, setApplySuccess] = useState(false);
+  const [materials, setMaterials] = useState<MaterialStock[]>([]);
 
   // Load nesting settings from database on mount
   useEffect(() => {
@@ -69,6 +83,11 @@ export default function Nesting() {
       }
     };
     loadSettings();
+  }, []);
+
+  // Load materials from database for cost calculation
+  useEffect(() => {
+    getAllMaterials().then(setMaterials).catch(console.error);
   }, []);
 
   // Restore previous nesting result when component mounts
@@ -123,6 +142,66 @@ export default function Nesting() {
       setError(err.message || 'An unexpected error occurred');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleApplyToQuote = async () => {
+    if (!nestingResult) return;
+
+    setApplying(true);
+    try {
+      const settings = await getSettings();
+      const materialMarkupMultiplier = 1 + (settings.default_material_markup || 0) / 100;
+      const updatedMaterialCosts: typeof materialCostsByType = [];
+
+      // Group files by material+thickness (same logic as Library batching)
+      const materialGroups = new Map<string, { materialGroup: string; thickness: number; files: typeof files }>();
+      for (const file of files) {
+        const matGroup = file.materialGroup || file.material?.name || 'Unknown';
+        const matThickness = file.materialThickness || file.material?.thickness || 0;
+        const key = `${matGroup}-${matThickness}mm`;
+        if (!materialGroups.has(key)) {
+          materialGroups.set(key, { materialGroup: matGroup, thickness: matThickness, files: [] });
+        }
+        materialGroups.get(key)!.files.push(file);
+      }
+
+      // For each material group, calculate cost using current nestingResult dimensions
+      for (const [, group] of materialGroups) {
+        const batchMaterial = materials.find(
+          (m) => m.name === group.materialGroup && m.thickness === group.thickness
+        );
+        if (!batchMaterial) continue;
+
+        const stripArea = (nestingResult.stripWidth * nestingResult.stripHeight) / 1_000_000;
+        const materialCost = calculateMaterialCost(
+          nestingResult.stripWidth,
+          nestingResult.stripHeight,
+          batchMaterial,
+          1
+        );
+        const totalCost = materialCost * materialMarkupMultiplier;
+
+        updatedMaterialCosts.push({
+          materialGroup: group.materialGroup,
+          grade: batchMaterial.grade,
+          thickness: group.thickness,
+          area: Math.round(stripArea * 100) / 100,
+          costPerM2: Math.round((totalCost / stripArea) * 100) / 100,
+          totalCost: Math.round(totalCost * 100) / 100,
+          stripWidth: nestingResult.stripWidth,
+          stripHeight: nestingResult.stripHeight,
+        });
+      }
+
+      setMaterialCostsByType(updatedMaterialCosts);
+      setApplySuccess(true);
+      setTimeout(() => setApplySuccess(false), 5000);
+    } catch (err: any) {
+      console.error('Failed to apply nesting to quote:', err);
+      setError(err.message || 'Failed to apply nesting result');
+    } finally {
+      setApplying(false);
     }
   };
 
@@ -254,6 +333,46 @@ export default function Nesting() {
             <Alert severity="error" onClose={() => setError(null)}>
               {error}
             </Alert>
+          )}
+
+          {/* Apply to Quote - only show when nesting result exists */}
+          {nestingResult && nestingSvgUrl && (
+            <>
+              <Typography variant="subtitle2" color="text.secondary">
+                {t.nesting.costImpact}
+              </Typography>
+
+              {/* Current material cost summary */}
+              {materialCostsByType.length > 0 && (
+                <Box sx={{ p: 1, bgcolor: 'grey.50', borderRadius: 1 }}>
+                  {materialCostsByType.map((mc, idx) => (
+                    <Typography key={idx} variant="body2">
+                      {mc.materialGroup} {mc.thickness}mm: {mc.totalCost.toLocaleString()} ₫
+                      <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                        ({mc.area} m², {(mc.stripWidth || 0).toFixed(0)}×{(mc.stripHeight || 0).toFixed(0)}mm)
+                      </Typography>
+                    </Typography>
+                  ))}
+                </Box>
+              )}
+
+              <Button
+                variant="contained"
+                color="success"
+                fullWidth
+                onClick={handleApplyToQuote}
+                disabled={applying || !nestingResult}
+                startIcon={applying ? <CircularProgress size={20} /> : <SaveIcon />}
+              >
+                {applying ? 'Applying...' : t.nesting.applyToQuote}
+              </Button>
+
+              {applySuccess && (
+                <Alert severity="success" onClose={() => setApplySuccess(false)}>
+                  {t.nesting.appliedSuccess}
+                </Alert>
+              )}
+            </>
           )}
 
           <Divider />
