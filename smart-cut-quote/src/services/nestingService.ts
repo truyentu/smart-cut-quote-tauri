@@ -53,6 +53,12 @@ interface NestingInput {
   seed?: number;
   use_early_termination?: boolean;
   n_workers?: number;
+  mode?: string;
+  multi_bin?: {
+    max_sheet_width: number;
+    max_sheet_height: number;
+    spacing: number;
+  };
 }
 
 interface PlacedItem {
@@ -74,6 +80,25 @@ interface NestingOutput {
   items_requested?: number;
   unplaced_item_ids: number[];
   svg_string?: string;
+  multi_bin_result?: {
+    bins: Array<{
+      bin_index: number;
+      width_used: number;
+      height: number;
+      max_width: number;
+      placed_items: Array<{
+        item_id: number;
+        x: number;
+        y: number;
+        rotation_degrees: number;
+        original_strip_x: number;
+      }>;
+      utilization: number;
+    }>;
+    total_sheets: number;
+    overall_utilization: number;
+    unplaced_item_ids: number[];
+  };
 }
 
 // ============================================================================
@@ -93,66 +118,147 @@ export async function runNestingWorkflow(
   files: DxfFile[],
   stripHeight: number = 6000,
   partSpacing: number = 5,
-  timeLimit: number = 60
+  timeLimit: number = 15,
+  mode: 'quick' | 'production' = 'quick',
+  sheetWidth?: number
 ): Promise<NestingWorkflowResult> {
   try {
     console.log('Starting nesting workflow for ' + files.length + ' files...');
 
-    // Step 1: Read DXF file contents
-    console.log('Step 1: Reading DXF file contents...');
-    const fileContents: Array<{
-      name: string;
-      content: string;
-      quantity: number;
+    // Step 1 & 2: Build nesting items
+    // For split parts (isFromMultiPart + partPolygon), use polygon directly.
+    // For regular files, read DXF content and run converter pipeline.
+    console.log('Step 1: Preparing nesting items...');
+
+    const splitPartFiles = files.filter(f => f.isFromMultiPart && f.partPolygon?.exterior?.length);
+    const regularFiles = files.filter(f => !f.isFromMultiPart || !f.partPolygon?.exterior?.length);
+
+    console.log(`  Split parts: ${splitPartFiles.length}, Regular files: ${regularFiles.length}`);
+
+    // Build sparrow JSON items from split parts directly (no re-parsing!)
+    const splitItems: Array<{
+      id: number;
+      demand: number;
+      dxf: string;
+      allowed_orientations: number[];
+      shape: {
+        type: string;
+        data: number[][];
+        inner_contours?: number[][][];
+      };
     }> = [];
 
-    for (const file of files) {
-      try {
-        const content = await readTextFile(file.path);
-        const filename = file.path.split(/[/\\]/).pop() || 'unknown.dxf';
+    for (const file of splitPartFiles) {
+      const exterior = file.partPolygon!.exterior;
+      const holes = file.partPolygon!.holes || [];
 
-        fileContents.push({
-          name: filename,
-          content: content,
-          quantity: file.quantity || 1,
-        });
+      const item: typeof splitItems[0] = {
+        id: splitItems.length,
+        demand: file.quantity || 1,
+        dxf: file.name,
+        allowed_orientations: [0.0, 90.0, 180.0, 270.0],
+        shape: {
+          type: 'simple_polygon',
+          data: exterior,
+        },
+      };
 
-        console.log('  Read: ' + filename + ' (' + content.length + ' bytes, qty: ' + file.quantity + ')');
-      } catch (error) {
-        console.error('  Failed to read ' + file.path + ':', error);
-        throw new Error('Failed to read file: ' + file.path);
+      // Add holes if present
+      if (holes.length > 0) {
+        item.shape.inner_contours = holes;
       }
+
+      splitItems.push(item);
+      console.log(`  Split part: ${file.name} (qty: ${file.quantity}, exterior: ${exterior.length} pts, holes: ${holes.length})`);
     }
 
-    // Step 2: Convert DXF to JSON using TypeScript converter
-    console.log('Step 2: Converting DXF to JSON...');
-    const conversionResult = await convertMultipleDxf(fileContents, {
-      stripHeight: stripHeight,
-      spacing: partSpacing,
-      arcSegments: 32,
-      splineSegments: 100,
-      tolerance: 0.5,
-      autoClose: true,
-      allowRotations: true,
-      problemName: 'nesting_job',
-    });
+    let conversionResult: { success: boolean; jsonString?: string; errors: string[]; warnings: Array<{ file: string; message: string }>; stats?: { totalItems: number; totalPoints: number } } | null = null;
 
-    if (!conversionResult.success || !conversionResult.jsonString) {
-      const errorMsg = conversionResult.errors.join('; ') || 'DXF conversion failed';
-      console.error('Conversion failed:', errorMsg);
-      throw new Error(errorMsg);
+    // Convert regular files through DXF converter pipeline
+    if (regularFiles.length > 0) {
+      console.log('Step 1b: Reading regular DXF file contents...');
+      const fileContents: Array<{
+        name: string;
+        content: string;
+        quantity: number;
+      }> = [];
+
+      for (const file of regularFiles) {
+        try {
+          const content = await readTextFile(file.path);
+          const filename = file.path.split(/[/\\]/).pop() || 'unknown.dxf';
+
+          fileContents.push({
+            name: filename,
+            content: content,
+            quantity: file.quantity || 1,
+          });
+
+          console.log('  Read: ' + filename + ' (' + content.length + ' bytes, qty: ' + file.quantity + ')');
+        } catch (error) {
+          console.error('  Failed to read ' + file.path + ':', error);
+          throw new Error('Failed to read file: ' + file.path);
+        }
+      }
+
+      console.log('Step 2: Converting DXF to JSON...');
+      conversionResult = await convertMultipleDxf(fileContents, {
+        stripHeight: stripHeight,
+        spacing: partSpacing,
+        arcSegments: 32,
+        splineSegments: 100,
+        tolerance: 0.5,
+        autoClose: true,
+        allowRotations: true,
+        problemName: 'nesting_job',
+      });
+
+      if (!conversionResult.success || !conversionResult.jsonString) {
+        const errorMsg = conversionResult.errors.join('; ') || 'DXF conversion failed';
+        console.error('Conversion failed:', errorMsg);
+        throw new Error(errorMsg);
+      }
+
+      // Log warnings if any
+      if (conversionResult.warnings.length > 0) {
+        console.warn('Conversion warnings:', conversionResult.warnings);
+      }
+
+      console.log('  Conversion successful: ' + conversionResult.stats?.totalItems + ' items, ' + conversionResult.stats?.totalPoints + ' points');
     }
 
-    // Log warnings if any
-    if (conversionResult.warnings.length > 0) {
-      console.warn('Conversion warnings:', conversionResult.warnings);
-    }
+    // Merge split items and converter items into final JSON
+    let finalJsonString: string;
 
-    console.log('  Conversion successful: ' + conversionResult.stats?.totalItems + ' items, ' + conversionResult.stats?.totalPoints + ' points');
+    if (splitItems.length > 0 && conversionResult?.jsonString) {
+      // Merge both sources
+      const converterJson = JSON.parse(conversionResult.jsonString);
+      // Re-number converter items to continue after split items
+      const reNumberedItems = converterJson.items.map((item: any, idx: number) => ({
+        ...item,
+        id: splitItems.length + idx,
+      }));
+      converterJson.items = [...splitItems, ...reNumberedItems];
+      finalJsonString = JSON.stringify(converterJson);
+      console.log(`  Merged: ${splitItems.length} split + ${reNumberedItems.length} converted = ${converterJson.items.length} total items`);
+    } else if (splitItems.length > 0) {
+      // Only split parts - build sparrow JSON directly
+      const sparrowJson = {
+        name: 'nesting_job',
+        strip_height: stripHeight,
+        items: splitItems,
+      };
+      finalJsonString = JSON.stringify(sparrowJson);
+      console.log(`  Split parts only: ${splitItems.length} items`);
+    } else if (conversionResult?.jsonString) {
+      finalJsonString = conversionResult.jsonString;
+    } else {
+      throw new Error('No items to nest');
+    }
 
     // DEBUG: Save the JSON for manual inspection
     try {
-      await writeTextFile('debug_nesting_output.json', conversionResult.jsonString, {
+      await writeTextFile('debug_nesting_output.json', finalJsonString, {
         baseDir: BaseDirectory.Desktop
       });
       console.log('💾 Saved debug file to Desktop: debug_nesting_output.json');
@@ -163,13 +269,17 @@ export async function runNestingWorkflow(
     // Step 3: Run nesting optimization using integrated Rust engine
     console.log('Step 3: Running nesting optimization with time_limit=' + timeLimit + 's...');
     const nestingInput: NestingInput = {
-      json_input: conversionResult.jsonString,
-      time_limit: timeLimit,
+      json_input: finalJsonString,
+      time_limit: mode === 'production' ? Math.max(timeLimit, 60) : timeLimit,
       seed: undefined,
-      // Enable early termination for faster response to timeout
-      // This reduces iterations when no improvement is found
       use_early_termination: true,
-      n_workers: 1,
+      n_workers: 4,
+      mode: mode,
+      multi_bin: sheetWidth ? {
+        max_sheet_width: sheetWidth,
+        max_sheet_height: stripHeight,
+        spacing: partSpacing,
+      } : undefined,
     };
 
     // Debug: Log the exact payload being sent to backend
@@ -209,6 +319,25 @@ export async function runNestingWorkflow(
       })),
       svgPath: '', // No file path, using blob URL instead
       svgString: nestingOutput.svg_string, // Save SVG string for database persistence
+      multiBinResult: nestingOutput.multi_bin_result ? {
+        bins: nestingOutput.multi_bin_result.bins.map((bin) => ({
+          binIndex: bin.bin_index,
+          widthUsed: bin.width_used,
+          height: bin.height,
+          maxWidth: bin.max_width,
+          placedItems: bin.placed_items.map((p) => ({
+            itemId: p.item_id,
+            x: p.x,
+            y: p.y,
+            rotation: p.rotation_degrees,
+            originalStripX: p.original_strip_x,
+          })),
+          utilization: bin.utilization,
+        })),
+        totalSheets: nestingOutput.multi_bin_result.total_sheets,
+        overallUtilization: nestingOutput.multi_bin_result.overall_utilization,
+        unplacedItemIds: nestingOutput.multi_bin_result.unplaced_item_ids,
+      } : undefined,
     };
 
     // Create blob URL from SVG string if available
@@ -243,7 +372,8 @@ export async function runNestingWorkflow(
 export async function runNestingWorkflowWithBatching(
   files: DxfFile[],
   stripHeight: number = 6000,
-  partSpacing: number = 5
+  partSpacing: number = 5,
+  timeLimit: number = 60
 ): Promise<BatchedNestingWorkflowResult> {
   try {
     console.log('Starting batched nesting workflow for ' + files.length + ' files...');
@@ -281,7 +411,8 @@ export async function runNestingWorkflowWithBatching(
       const nestingResult = await runNestingWorkflow(
         batchInfo.files,
         stripHeight,
-        partSpacing
+        partSpacing,
+        timeLimit
       );
 
       if (nestingResult.success) {

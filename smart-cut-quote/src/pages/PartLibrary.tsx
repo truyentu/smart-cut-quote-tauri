@@ -57,6 +57,10 @@ import { generateDxfThumbnail } from '../services/thumbnailService';
 import { formatCurrency } from '../lib/formatCurrency';
 import EditCostPanel from '../components/EditCost/EditCostPanel';
 import { useI18n } from '../i18n';
+import PartWeightChip from '../components/PartLibrary/PartWeightChip';
+import CuttingTimeChip from '../components/PartLibrary/CuttingTimeChip';
+import DuplicatePartAlert from '../components/PartLibrary/DuplicatePartAlert';
+import { findDuplicatePartsBatch, type DuplicateMatch } from '../services/duplicateDetectionService';
 
 const icon = <CheckBoxOutlineBlankIcon fontSize="small" />;
 const checkedIcon = <CheckBoxIcon fontSize="small" />;
@@ -81,6 +85,7 @@ export default function PartLibrary() {
   const [machines, setMachines] = useState<DbMachine[]>([]);
   const [operations, setOperations] = useState<Operation[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
+  const [duplicateMap, setDuplicateMap] = useState<Map<string, DuplicateMatch[]>>(new Map());
 
   // Load database data on mount
   useEffect(() => {
@@ -105,6 +110,15 @@ export default function PartLibrary() {
 
     loadData();
   }, []);
+
+  // Duplicate detection on file list change
+  useEffect(() => {
+    if (files.length === 0) return;
+    const names = files.map((f) => f.name);
+    findDuplicatePartsBatch(names)
+      .then(setDuplicateMap)
+      .catch(() => {/* ignore */});
+  }, [files.length]);
 
   // Helper functions for material hierarchy from database
   const getMaterialGroups = useCallback((): string[] => {
@@ -181,7 +195,8 @@ export default function PartLibrary() {
       const batchedResult = await runNestingWorkflowWithBatching(
         selectedFiles,
         nestingSettings.stripHeight,
-        nestingSettings.partSpacing
+        nestingSettings.partSpacing,
+        nestingSettings.timeLimit
       );
 
       if (!batchedResult.success) {
@@ -625,6 +640,55 @@ export default function PartLibrary() {
           <Typography variant="body2">
             {cutLength != null ? Math.round(cutLength) : 'N/A'}
           </Typography>
+        );
+      },
+    },
+    {
+      field: 'estimations',
+      headerName: t.supplementary?.estimations || 'Est.',
+      width: 160,
+      sortable: false,
+      filterable: false,
+      renderCell: (params: GridRenderCellParams<DxfFile>) => {
+        const file = params.row;
+        const area = file.metadata?.area || 0;
+        const thickness = file.materialThickness || 0;
+        const material = file.material;
+        const materialDb = materials.find(
+          (m) => m.name === file.materialGroup && m.grade === file.materialGrade && m.thickness === thickness
+        );
+        const cutLength = file.metadata?.cutLength || 0;
+        const pierceCount = file.metadata?.pierceCount || 0;
+        const cuttingSpeed = materialDb?.cutting_speed || 0;
+        const pierceTime = materialDb?.pierce_time || 0;
+        const density = materialDb?.density || (material as any)?.density || 0;
+        const dupes = duplicateMap.get(file.name);
+
+        return (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, py: 0.5 }}>
+            <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+              {density > 0 && thickness > 0 && area > 0 && (
+                <PartWeightChip
+                  areaMm2={area}
+                  thicknessMm={thickness}
+                  densityKgM3={density}
+                  quantity={file.quantity}
+                />
+              )}
+              {cuttingSpeed > 0 && cutLength > 0 && (
+                <CuttingTimeChip
+                  cuttingLengthMm={cutLength}
+                  cuttingSpeedMMin={cuttingSpeed}
+                  pierceCount={pierceCount}
+                  pierceTimeSec={pierceTime}
+                  quantity={file.quantity}
+                />
+              )}
+            </Box>
+            {dupes && dupes.length > 0 && (
+              <DuplicatePartAlert matches={dupes} />
+            )}
+          </Box>
         );
       },
     },
