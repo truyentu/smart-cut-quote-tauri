@@ -13,6 +13,10 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
+    "paths": {
+      "@smart-cut/core": ["../packages/core/src"],
+      "@smart-cut/core/*": ["../packages/core/src/*"]
+    },
 
     /* Linting */
     "strict": true,

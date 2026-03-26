@@ -1,0 +1,5 @@
+{
+  "name": "smart-cut-quote-monorepo",
+  "private": true,
+  "workspaces": ["packages/*", "smart-cut-quote", "web"]
+}
