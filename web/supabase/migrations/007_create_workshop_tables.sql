@@ -242,7 +242,7 @@ CREATE TABLE workshop_quotes (
   total REAL DEFAULT 0,
   notes TEXT,
   reference TEXT,
-  data JSONB,
+  data JSONB DEFAULT '{}'::JSONB,
   created_by TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

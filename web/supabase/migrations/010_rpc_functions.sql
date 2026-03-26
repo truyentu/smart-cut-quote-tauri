@@ -629,3 +629,108 @@ GRANT EXECUTE ON FUNCTION ws_get_quote_status_breakdown(UUID, DATE, DATE) TO aut
 GRANT EXECUTE ON FUNCTION ws_get_top_clients(UUID, DATE, DATE, INT) TO authenticated, anon;
 GRANT EXECUTE ON FUNCTION ws_get_all_tasks(UUID) TO authenticated, anon;
 GRANT EXECUTE ON FUNCTION ws_generate_quote_number(UUID, TEXT) TO authenticated, anon;
+
+-- =====================================================
+-- ADDITIONAL RPC FUNCTIONS (matched by SQL translator)
+-- =====================================================
+
+-- ws_get_overdue_auto_tasks: Get auto tasks older than 7 days still pending
+CREATE OR REPLACE FUNCTION ws_get_overdue_auto_tasks(
+  p_workshop_id UUID
+)
+RETURNS TABLE (
+  id TEXT,
+  type TEXT,
+  title TEXT,
+  description TEXT,
+  priority TEXT,
+  status TEXT,
+  quote_id TEXT,
+  quote_name TEXT,
+  client_name TEXT,
+  created_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+  RETURN QUERY
+  SELECT t.id, t.type, t.title, t.description, t.priority, t.status,
+         t.quote_id, t.quote_name, t.client_name, t.created_at, t.completed_at
+  FROM workshop_tasks t
+  WHERE t.workshop_id = p_workshop_id
+    AND t.type = 'auto'
+    AND t.status = 'pending'
+    AND t.created_at < NOW() - INTERVAL '7 days'
+  ORDER BY t.created_at ASC;
+END;
+$$;
+
+-- ws_search_duplicate_parts: Search quotes by data JSON content
+CREATE OR REPLACE FUNCTION ws_search_duplicate_parts(
+  p_workshop_id UUID,
+  p_search TEXT
+)
+RETURNS TABLE (
+  id TEXT,
+  quote_number TEXT,
+  client_name TEXT,
+  data JSONB,
+  total REAL,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE
+  v_pattern TEXT := '%' || p_search || '%';
+BEGIN
+  RETURN QUERY
+  SELECT q.id, q.quote_number,
+         COALESCE(c.company_name, '') AS client_name,
+         q.data, q.total::REAL, q.created_at
+  FROM workshop_quotes q
+  LEFT JOIN workshop_clients c ON c.workshop_id = q.workshop_id AND c.id = q.client_id
+  WHERE q.workshop_id = p_workshop_id
+    AND q.deleted = false
+    AND q.data IS NOT NULL
+    AND q.data::TEXT ILIKE v_pattern
+  ORDER BY q.created_at DESC
+  LIMIT 50;
+END;
+$$;
+
+-- ws_get_top_clients_all_time: Top clients by revenue (no date filter)
+CREATE OR REPLACE FUNCTION ws_get_top_clients_all_time(
+  p_workshop_id UUID,
+  p_limit INT DEFAULT 10
+)
+RETURNS TABLE (
+  client_id TEXT,
+  company_name TEXT,
+  phone TEXT,
+  total_quotes BIGINT,
+  accepted_quotes BIGINT,
+  total_revenue NUMERIC,
+  last_quote_date TIMESTAMPTZ
+)
+LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+  RETURN QUERY
+  SELECT c.id AS client_id,
+         COALESCE(c.company_name, 'Unknown') AS company_name,
+         COALESCE(c.phone, '') AS phone,
+         COUNT(q.id) AS total_quotes,
+         SUM(CASE WHEN q.status = 'accepted' THEN 1 ELSE 0 END)::BIGINT AS accepted_quotes,
+         COALESCE(SUM(CASE WHEN q.status = 'accepted' THEN q.total ELSE 0 END), 0) AS total_revenue,
+         MAX(q.created_at) AS last_quote_date
+  FROM workshop_clients c
+  INNER JOIN workshop_quotes q ON q.workshop_id = c.workshop_id AND q.client_id = c.id
+  WHERE c.workshop_id = p_workshop_id
+    AND (q.deleted = false OR q.deleted IS NULL)
+  GROUP BY c.id, c.company_name, c.phone
+  ORDER BY total_revenue DESC
+  LIMIT p_limit;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION ws_get_overdue_auto_tasks(UUID) TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION ws_search_duplicate_parts(UUID, TEXT) TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION ws_get_top_clients_all_time(UUID, INT) TO authenticated, anon;
