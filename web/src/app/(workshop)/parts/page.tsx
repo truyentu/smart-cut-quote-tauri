@@ -12,7 +12,15 @@ import { PartRow } from '@/components/parts/PartRow';
 import { CostSummary } from '@/components/parts/CostSummary';
 import { EditCostPanel } from '@/components/parts/EditCostPanel';
 import { supabase } from '@/lib/supabase/client';
-import type { Machine, Operation } from '@/lib/pricing/types';
+import type { Machine, Operation, Material } from '@/lib/pricing/types';
+import { runNesting, initWasm } from '@/lib/wasm/nestingEngine';
+import type { DxfFileData, NestingConfig } from '@/lib/wasm/nestingEngine';
+import {
+  calculateCuttingCost,
+  calculatePiercingCost,
+  calculateOperationsCost,
+  calculateMaterialCost,
+} from '@/lib/pricing/calculator';
 
 // Raw material row from Supabase
 interface MaterialRow {
@@ -32,6 +40,9 @@ export default function PartsPage() {
   const updateFile = useQuoteStore((s) => s.updateFile);
   const materialCostsByType = useQuoteStore((s) => s.materialCostsByType);
   const currentWorkshop = useWorkshopStore((s) => s.currentWorkshop);
+  const setNestingResult = useQuoteStore((s) => s.setNestingResult);
+  const setBatchedNestingResults = useQuoteStore((s) => s.setBatchedNestingResults);
+  const setMaterialCostsByType = useQuoteStore((s) => s.setMaterialCostsByType);
 
   const [materials, setMaterials] = useState<MaterialRow[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
@@ -141,19 +152,228 @@ export default function PartsPage() {
     setCalcSuccess(false);
 
     try {
-      const selectedFiles = files.filter((f) => f.status !== 'error');
-      if (selectedFiles.length === 0) {
-        throw new Error('No files to process');
+      // 1. Filter valid files with material assigned
+      const validFiles = files.filter(
+        (f) => f.status !== 'error' && f.materialGroup && f.materialThickness
+      );
+      if (validFiles.length === 0) {
+        throw new Error('No valid files with material assigned. Please assign materials first.');
       }
 
-      // TODO: Implement nesting via WASM + cost calculation
-      // This will be filled in when WASM integration is ready
-      // For now, placeholder that calculates fabrication costs only
+      // 2. Load nesting settings from workshop_settings
+      let stripHeight = 6000;
+      let partSpacing = 5;
+      let timeLimit = 60;
 
+      if (currentWorkshop) {
+        const { data: settings } = await supabase
+          .from('workshop_settings')
+          .select('key, value')
+          .eq('workshop_id', currentWorkshop.workshop_id)
+          .in('key', ['nesting_strip_height', 'nesting_part_spacing', 'nesting_time_limit']);
+
+        if (settings) {
+          for (const s of settings as { key: string; value: string }[]) {
+            if (s.key === 'nesting_strip_height') stripHeight = parseFloat(s.value) || 6000;
+            if (s.key === 'nesting_part_spacing') partSpacing = parseFloat(s.value) || 5;
+            if (s.key === 'nesting_time_limit') timeLimit = parseFloat(s.value) || 60;
+          }
+        }
+      }
+
+      // 3. Group files by materialGroup + thickness
+      const batches = new Map<
+        string,
+        { materialGroup: string; grade: string; thickness: number; files: typeof validFiles }
+      >();
+
+      for (const file of validFiles) {
+        const key = `${file.materialGroup}-${file.materialThickness}mm`;
+        if (!batches.has(key)) {
+          batches.set(key, {
+            materialGroup: file.materialGroup!,
+            grade: file.materialGrade || '',
+            thickness: file.materialThickness!,
+            files: [],
+          });
+        }
+        batches.get(key)!.files.push(file);
+      }
+
+      console.log(`Batching: ${batches.size} batch(es) from ${validFiles.length} files`);
+
+      // 4. Initialize WASM
+      await initWasm();
+
+      // 5. Run nesting per batch
+      const batchedResults: Record<string, any> = {};
+      let bestBatchKey = '';
+      let bestUtilization = -1;
+
+      for (const [batchKey, batch] of batches) {
+        try {
+          console.log(`Nesting batch "${batchKey}": ${batch.files.length} files`);
+
+          const dxfFiles: DxfFileData[] = batch.files.map((f) => ({
+            id: f.id,
+            name: f.name,
+            content: f.content,
+            quantity: f.quantity,
+          }));
+
+          const config: NestingConfig = {
+            stripWidth: 0,
+            stripHeight,
+            spacing: partSpacing,
+            timeLimitSecs: timeLimit,
+            mode: 'production',
+            useEarlyTermination: true,
+            seed: 42,
+          };
+
+          const result = await runNesting(dxfFiles, config);
+          batchedResults[batchKey] = result;
+
+          if (result.utilization > bestUtilization) {
+            bestUtilization = result.utilization;
+            bestBatchKey = batchKey;
+          }
+
+          console.log(`Batch "${batchKey}": ${(result.utilization * 100).toFixed(1)}% utilization`);
+        } catch (err) {
+          console.error(`Batch "${batchKey}" failed:`, err);
+        }
+      }
+
+      if (Object.keys(batchedResults).length === 0) {
+        throw new Error('All nesting batches failed. Check DXF files and try again.');
+      }
+
+      // 6. Store nesting results
+      setBatchedNestingResults(batchedResults);
+      if (bestBatchKey && batchedResults[bestBatchKey]) {
+        setNestingResult(batchedResults[bestBatchKey]);
+      }
+
+      // 7. Load markup settings
+      let priceMarkup = 20;
+      let materialMarkup = 0;
+
+      if (currentWorkshop) {
+        const { data: markupSettings } = await supabase
+          .from('workshop_settings')
+          .select('key, value')
+          .eq('workshop_id', currentWorkshop.workshop_id)
+          .in('key', ['default_price_markup', 'default_material_markup']);
+
+        if (markupSettings) {
+          for (const s of markupSettings as { key: string; value: string }[]) {
+            if (s.key === 'default_price_markup') priceMarkup = parseFloat(s.value) || 20;
+            if (s.key === 'default_material_markup') materialMarkup = parseFloat(s.value) || 0;
+          }
+        }
+      }
+
+      // 8. Calculate fabrication costs per file
+      for (const file of validFiles) {
+        if (!file.metadata) continue;
+
+        const machine = machines.find((m) => m.id === file.machine || m.name === file.machine);
+        const hourlyRate = machine?.hourlyRate || 0;
+
+        const matSpec = getMaterialSpec(
+          file.materialGroup || '',
+          file.materialGrade || '',
+          file.materialThickness || 0
+        );
+        const cuttingSpeed = matSpec?.cutting_speed || 2000;
+
+        // Price per meter = hourly_rate / (cutting_speed * 60)
+        const cutPricePerMeter = hourlyRate > 0 && cuttingSpeed > 0
+          ? hourlyRate / (cuttingSpeed * 60)
+          : 0;
+
+        const cuttingCost = calculateCuttingCost(
+          file.metadata.cutLength,
+          cutPricePerMeter,
+          file.quantity
+        );
+
+        const pierceCost = matSpec?.pierce_cost || 0;
+        const piercingCost = calculatePiercingCost(
+          file.metadata.pierceCount,
+          pierceCost,
+          file.quantity
+        );
+
+        const operationsCost = file.operations
+          ? calculateOperationsCost(file.operations, operations, {
+              quantity: file.quantity,
+              area: file.metadata.area,
+              length: file.metadata.cutLength,
+              count: file.metadata.pierceCount,
+              hourlyRate,
+            })
+          : 0;
+
+        const subtotal = cuttingCost + piercingCost + operationsCost;
+        const fileMarkup = file.priceMarkup ?? priceMarkup;
+        const totalFabCost = subtotal * (1 + fileMarkup / 100);
+        const unitFabCost = file.quantity > 0 ? totalFabCost / file.quantity : 0;
+
+        updateFile(file.id, {
+          unitFabricationCost: Math.round(unitFabCost * 100) / 100,
+          totalFabricationCost: Math.round(totalFabCost * 100) / 100,
+        });
+      }
+
+      // 9. Calculate material costs per batch
+      const materialMarkupMultiplier = 1 + materialMarkup / 100;
+      const updatedMaterialCosts: typeof materialCostsByType = [];
+
+      for (const [batchKey, batch] of batches) {
+        const nestResult = batchedResults[batchKey];
+        if (!nestResult) continue;
+
+        const matSpec = getMaterialSpec(batch.materialGroup, batch.grade, batch.thickness);
+        if (!matSpec) continue;
+
+        const mat: Material = {
+          id: matSpec.id,
+          name: matSpec.name,
+          grade: matSpec.grade,
+          thickness: matSpec.thickness,
+          pricePerKg: matSpec.price_per_kg || 0,
+          density: matSpec.density || 7850,
+        };
+
+        const baseMaterialCost = calculateMaterialCost(
+          nestResult.stripWidth,
+          nestResult.stripHeight,
+          mat,
+          1
+        );
+
+        const totalMatCost = baseMaterialCost * materialMarkupMultiplier;
+        const stripArea = (nestResult.stripWidth * nestResult.stripHeight) / 1_000_000;
+
+        updatedMaterialCosts.push({
+          materialGroup: batch.materialGroup,
+          grade: batch.grade,
+          thickness: batch.thickness,
+          area: Math.round(stripArea * 100) / 100,
+          totalCost: Math.round(totalMatCost * 100) / 100,
+        });
+      }
+
+      setMaterialCostsByType(updatedMaterialCosts);
+
+      // 10. Success
       setCalcSuccess(true);
       setTimeout(() => setCalcSuccess(false), 5000);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Calculation failed';
+      console.error('Calculate Quote error:', err);
       setCalcError(message);
     } finally {
       setIsCalculating(false);
