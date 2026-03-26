@@ -466,6 +466,10 @@ export interface Database {
           role: string
         }[]
       }
+      generate_quote_number: {
+        Args: { p_workshop_id: string }
+        Returns: string
+      }
     }
   }
 }

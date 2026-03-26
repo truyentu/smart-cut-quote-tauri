@@ -7,6 +7,7 @@
 import { create } from 'zustand';
 import type { Material, QuoteSummary } from '@/lib/pricing/types';
 import type { SparrowJson } from '@smart-cut/core';
+import type { Json } from '@/lib/supabase/types';
 
 // ===== Types =====
 
@@ -182,7 +183,7 @@ interface QuoteActions {
   submitOrder: () => Promise<void>;
 
   // Quote persistence
-  saveQuote: (workshopId: string) => Promise<{ id: string; quoteNumber: string }>;
+  saveQuote: (workshopId: string) => Promise<{ id: string; quoteNumber: string | null }>;
   resetQuote: () => void;
 
   // Utils
@@ -525,7 +526,7 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
           workshop_id: workshopId,
           quote_number: quoteNumber,
           status: 'draft',
-          data: quoteData,
+          data: quoteData as unknown as Json,
         })
         .select('id, quote_number')
         .single();
