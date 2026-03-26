@@ -40,6 +40,7 @@ export interface Database {
           created_at?: string
           updated_at?: string
         }
+        Relationships: []
       }
       web_orders: {
         Row: {
@@ -105,6 +106,7 @@ export interface Database {
           rejected_at?: string | null
           rejection_reason?: string | null
         }
+        Relationships: []
       }
       referral_codes: {
         Row: {
@@ -140,6 +142,7 @@ export interface Database {
           created_at?: string
           last_used_at?: string | null
         }
+        Relationships: []
       }
       workshop_members: {
         Row: {
@@ -178,6 +181,64 @@ export interface Database {
           created_at?: string
           updated_at?: string
         }
+        Relationships: []
+      }
+      workshop_quotes: {
+        Row: {
+          id: string
+          workshop_id: string
+          quote_number: string | null
+          status: string
+          data: Json
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          quote_number?: string | null
+          status?: string
+          data?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          quote_number?: string | null
+          status?: string
+          data?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      workshop_settings: {
+        Row: {
+          id: string
+          workshop_id: string
+          key: string
+          value: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          key: string
+          value: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          key?: string
+          value?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       sync_logs: {
         Row: {
@@ -207,6 +268,7 @@ export interface Database {
           app_version?: string | null
           os_info?: string | null
         }
+        Relationships: []
       }
     }
     Views: {
@@ -221,6 +283,7 @@ export interface Database {
           status: string
           total_amount: number
         }
+        Relationships: []
       }
       v_top_referrers: {
         Row: {
@@ -232,6 +295,7 @@ export interface Database {
           total_discount_given: number
           created_at: string
         }
+        Relationships: []
       }
       v_workshop_stats: {
         Row: {
@@ -245,6 +309,7 @@ export interface Database {
           total_referral_codes: number
           total_referral_uses: number
         }
+        Relationships: []
       }
     }
     Functions: {
