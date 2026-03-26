@@ -17,6 +17,12 @@
     "./stores/*": "./src/stores/*",
     "./platform": "./src/platform.ts"
   },
+  "dependencies": {
+    "dxf-parser": "^1.1.2",
+    "flatbush": "^4.5.0",
+    "rbush": "^4.0.1",
+    "uuid": "^13.0.0"
+  },
   "peerDependencies": {
     "zustand": ">=5.0.0"
   }

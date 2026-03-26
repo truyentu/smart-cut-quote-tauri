@@ -15,16 +15,21 @@ import {
   extractEntities,
   validateDxf,
   filterEntitiesByType,
+  filterOutAnnotationLineTypes,
+  filterOutAnnotationLayers,
+  getStartPoint,
+  getEndPoint,
+  isClosedEntity,
 } from './dxfParser';
 import { buildContours, validateContours } from './contourBuilder';
 import {
   arcToPoints,
   circleToPoints,
   splineToPoints,
-  detectShape,
   calculateBoundingBox,
 } from './geometryUtils';
 import { formatSparrowJson, validateSparrowJson } from './jsonFormatter';
+import { detectMultipleParts } from './multiPartDetector';
 import type {
   DxfConverterOptions,
   ConversionResult,
@@ -33,7 +38,6 @@ import type {
   DxfFileInput,
   NestingInputItem,
   PointTuple,
-  BoundingBox,
   Contour,
   DxfEntity,
   DxfLineEntity,
@@ -42,9 +46,151 @@ import type {
   DxfPolylineEntity,
   DxfEllipseEntity,
   DxfSplineEntity,
-  SparrowJson,
   PolygonValidationResult,
 } from './types';
+
+// ============================================================================
+// Text Glyph / Annotation Entity Filtering
+// ============================================================================
+
+/**
+ * Minimum dimension (mm) for a real cutting part.
+ * Laser/plasma cut parts are almost always > 15mm.
+ * Text glyphs from SolidWorks/AutoCAD DXF export are typically 1-11mm.
+ */
+const MIN_REAL_PART_DIMENSION_MM = 15;
+
+/**
+ * Get bounding box dimensions of a single entity
+ */
+function getEntityBboxDimensions(entity: DxfEntity): { width: number; height: number } {
+  switch (entity.type) {
+    case 'LINE': {
+      const line = entity as DxfLineEntity;
+      return {
+        width: Math.abs(line.vertices[0].x - line.vertices[1].x),
+        height: Math.abs(line.vertices[0].y - line.vertices[1].y),
+      };
+    }
+    case 'CIRCLE': {
+      const circle = entity as DxfCircleEntity;
+      const d = circle.radius * 2;
+      return { width: d, height: d };
+    }
+    case 'ARC': {
+      const arc = entity as DxfArcEntity;
+      const d = arc.radius * 2;
+      return { width: d, height: d };
+    }
+    case 'LWPOLYLINE':
+    case 'POLYLINE': {
+      const poly = entity as DxfPolylineEntity;
+      if (!poly.vertices || poly.vertices.length === 0) return { width: 0, height: 0 };
+      const xs = poly.vertices.map(v => v.x);
+      const ys = poly.vertices.map(v => v.y);
+      return {
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      };
+    }
+    case 'SPLINE': {
+      const spline = entity as DxfSplineEntity;
+      if (!spline.controlPoints || spline.controlPoints.length === 0) return { width: 0, height: 0 };
+      const xs = spline.controlPoints.map(v => v.x);
+      const ys = spline.controlPoints.map(v => v.y);
+      return {
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      };
+    }
+    default:
+      return { width: 0, height: 0 };
+  }
+}
+
+/**
+ * Filter out text glyph entities exported from SolidWorks / AutoCAD.
+ *
+ * When CAD exports DXF with text annotations (notes, dimensions, etc.),
+ * text characters are converted to tiny closed LWPOLYLINE shapes
+ * (typically 1-11mm bounding box). These are NOT real cutting geometry.
+ *
+ * Removes:
+ * 1. Self-contained closed entities smaller than threshold
+ * 2. Open entities smaller than threshold that are NOT connected to larger entities
+ */
+function filterTextGlyphEntities(
+  entities: DxfEntity[],
+  minDimension: number = MIN_REAL_PART_DIMENSION_MM,
+  connectionTolerance: number = 1.0
+): { entities: DxfEntity[]; removedCount: number } {
+  const large: DxfEntity[] = [];
+  const small: DxfEntity[] = [];
+
+  for (const entity of entities) {
+    const bbox = getEntityBboxDimensions(entity);
+    const maxDim = Math.max(bbox.width, bbox.height);
+
+    if (maxDim >= minDimension) {
+      large.push(entity);
+    } else {
+      small.push(entity);
+    }
+  }
+
+  if (small.length === 0) {
+    return { entities, removedCount: 0 };
+  }
+
+  // Collect all endpoints from large entities for connectivity check
+  const largeEndpoints: Array<{ x: number; y: number }> = [];
+  for (const entity of large) {
+    if (!isClosedEntity(entity)) {
+      const start = getStartPoint(entity);
+      const end = getEndPoint(entity);
+      if (start) largeEndpoints.push(start);
+      if (end) largeEndpoints.push(end);
+    }
+  }
+
+  const result: DxfEntity[] = [...large];
+  let removedCount = 0;
+
+  for (const entity of small) {
+    // Self-contained closed entities that are small = text glyphs → remove
+    if (isClosedEntity(entity)) {
+      removedCount++;
+      continue;
+    }
+
+    // Open small entities: check connectivity to large entities
+    const start = getStartPoint(entity);
+    const end = getEndPoint(entity);
+    let connected = false;
+
+    for (const ep of largeEndpoints) {
+      const distToStart = Math.sqrt((ep.x - start.x) ** 2 + (ep.y - start.y) ** 2);
+      const distToEnd = Math.sqrt((ep.x - end.x) ** 2 + (ep.y - end.y) ** 2);
+
+      if (distToStart < connectionTolerance || distToEnd < connectionTolerance) {
+        connected = true;
+        break;
+      }
+    }
+
+    if (connected) {
+      result.push(entity); // Small but connected to larger geometry → keep
+    } else {
+      removedCount++; // Small and isolated → text glyph → remove
+    }
+  }
+
+  return { entities: result, removedCount };
+}
+
+// ============================================================================
+// Main Converter
+// ============================================================================
 
 /**
  * Convert multiple DXF files to sparroWASM JSON format
@@ -59,7 +205,7 @@ export async function convertDxfToJson(
     arcSegments: 32,
     splineSegments: 100,
     allowRotations: true,
-    tolerance: 0.1,
+    tolerance: 1.0, // Increased tolerance for better connection detection
     autoClose: true,
     problemName: 'dxf_conversion',
   };
@@ -128,9 +274,34 @@ export async function convertDxfToJson(
         'POLYLINE',
         'SPLINE',
       ];
-      const entities = filterEntitiesByType(allEntities, supportedTypes);
+      const typeFilteredEntities = filterEntitiesByType(allEntities, supportedTypes);
 
-      console.log(`  Entities: ${entities.length} (${allEntities.length} total)`);
+      // Filter out entities on annotation/text/dimension layers
+      const layerFilteredEntities = filterOutAnnotationLayers(typeFilteredEntities);
+
+      // Filter out annotation line types (centerlines, hidden lines, etc.)
+      // These are not actual geometry, just drafting annotations
+      const lineTypeFiltered = filterOutAnnotationLineTypes(layerFilteredEntities);
+
+      // Filter out text glyph entities (exploded text from SolidWorks/AutoCAD)
+      const { entities: entities, removedCount: textGlyphCount } = filterTextGlyphEntities(lineTypeFiltered);
+      if (textGlyphCount > 0) {
+        console.log(`  Filtered out ${textGlyphCount} text glyph entities from ${file.name} (< ${MIN_REAL_PART_DIMENSION_MM}mm)`);
+        warnings.push({
+          file: file.name,
+          message: `Removed ${textGlyphCount} small entities likely to be text/annotations (< ${MIN_REAL_PART_DIMENSION_MM}mm)`,
+        });
+      }
+
+      console.log(`  Entities: ${entities.length} (${typeFilteredEntities.length} after type filter, ${allEntities.length} total)`);
+
+      // Debug: log entity types and their lineTypes
+      console.log('  === Entities after filtering ===');
+      entities.forEach((e, idx) => {
+        const lt = (e as { lineType?: string }).lineType || 'undefined';
+        console.log(`    [${idx}] ${e.type} (lineType: ${lt})`);
+      });
+      console.log('  === End entities ===');
 
       if (entities.length === 0) {
         errors.push({
@@ -142,11 +313,31 @@ export async function convertDxfToJson(
       }
 
       // Step 4: Build contours
-      const contours = buildContours(entities, {
+      const rawContours = buildContours(entities, {
         tolerance: config.tolerance || 0.5,
         autoClose: config.autoClose,
         minContourLength: 1,
       });
+
+      // Post-filter: remove contours that are too small to be real parts
+      // This catches remaining text glyph contours that survived entity-level filtering
+      // (e.g., text ARCs that connected with text LINEs to form tiny contours)
+      const contours = rawContours.filter((contour) => {
+        const bb = contour.boundingBox;
+        const maxDim = Math.max(bb.width, bb.height);
+        if (maxDim < MIN_REAL_PART_DIMENSION_MM) {
+          console.log(
+            `  Filtered out small contour: ${bb.width.toFixed(1)}x${bb.height.toFixed(1)}mm, ${contour.entities.length} entities (text glyph)`
+          );
+          return false;
+        }
+        return true;
+      });
+
+      if (rawContours.length !== contours.length) {
+        const removed = rawContours.length - contours.length;
+        console.log(`  Contour filter: removed ${removed} small contours (< ${MIN_REAL_PART_DIMENSION_MM}mm)`);
+      }
 
       console.log(`  Contours: ${contours.length}`);
 
@@ -176,49 +367,111 @@ export async function convertDxfToJson(
         contourToPolygon(contour, config.arcSegments, config.splineSegments)
       );
 
-      // Step 6: Detect exterior vs holes
-      const shape = detectShapeFromPolygons(polygons);
+      // Step 6: Detect multiple parts using new multi-part detection algorithm
+      const detectionResult = detectMultipleParts(contours, polygons, {
+        connectionTolerance: config.tolerance,
+        partSeparationGap: 0.1,
+        curveSegments: config.arcSegments,
+      });
 
-      // Step 6.5: Validate polygon for degenerate cases
-      const polygonValidation = validatePolygon(shape.exterior, file.name);
-      if (polygonValidation.warnings.length > 0) {
+      // Log detection warnings
+      if (detectionResult.warnings.length > 0) {
         warnings.push(
-          ...polygonValidation.warnings.map((w) => ({
+          ...detectionResult.warnings.map((w) => ({
             file: file.name,
             message: w,
           }))
         );
       }
-      if (!polygonValidation.valid) {
+
+      console.log(
+        `  Multi-part detection: ${detectionResult.stats.totalParts} parts found (${detectionResult.stats.partsWithHoles} with holes)`
+      );
+
+      // Check if any parts were detected
+      if (detectionResult.parts.length === 0) {
         errors.push({
           file: file.name,
-          stage: 'polygon validation',
-          message: polygonValidation.errors.join('; '),
+          stage: 'multi-part detection',
+          message: 'No valid parts detected in file',
         });
         continue;
       }
 
-      // Step 7: Create item for this file
+      // Step 7: Create items for each detected part
       // IMPORTANT: Use items.length as ID to ensure consecutive IDs starting from 0
       // jagua-rs requires: "All items should have consecutive IDs starting from 0"
-      const item: NestingInputItem = {
-        id: items.length, // Use current array length as ID (0, 1, 2, ...)
-        quantity: quantity,
-        shape: {
-          exterior: shape.exterior,
-          interiors: shape.holes,
-        },
-        allowed_rotations: config.allowRotations ? [0, 90, 180, 270] : [0],
-        metadata: {
-          filename: file.name,
-          originalEntityCount: allEntities.length,
-          contourCount: contours.length,
-          boundingBox: shape.boundingBox,
-        },
-      };
+      let partsAddedFromFile = 0;
 
-      items.push(item);
-      console.log(`  ✓ Successfully converted ${file.name}`);
+      // Minimum part area threshold (mm²)
+      // Parts smaller than this are likely text/annotations exploded into geometry
+      // 10mm² = ~3.2mm x 3.2mm - too small to be a real cutting part
+      const MIN_PART_AREA_MM2 = 10.0;
+
+      for (const part of detectionResult.parts) {
+        // Step 6.5a: Filter out text-like tiny parts
+        if (part.boundingBox) {
+          const bbWidth = part.boundingBox.maxX - part.boundingBox.minX;
+          const bbHeight = part.boundingBox.maxY - part.boundingBox.minY;
+          const bbArea = bbWidth * bbHeight;
+
+          if (bbArea < MIN_PART_AREA_MM2) {
+            console.log(
+              `  Part ${part.id} skipped: bounding box area ${bbArea.toFixed(2)}mm² < ${MIN_PART_AREA_MM2}mm² (likely text/annotation)`
+            );
+            warnings.push({
+              file: file.name,
+              message: `Part ${part.id} skipped: too small (${bbWidth.toFixed(1)}×${bbHeight.toFixed(1)}mm, area=${bbArea.toFixed(1)}mm²) - likely text or annotation`,
+            });
+            continue;
+          }
+        }
+
+        // Step 6.5b: Validate polygon for degenerate cases
+        const polygonValidation = validatePolygon(part.exterior, file.name);
+
+        if (polygonValidation.warnings.length > 0) {
+          warnings.push(
+            ...polygonValidation.warnings.map((w) => ({
+              file: file.name,
+              message: `Part ${part.id}: ${w}`,
+            }))
+          );
+        }
+
+        if (!polygonValidation.valid) {
+          warnings.push({
+            file: file.name,
+            message: `Part ${part.id} skipped: ${polygonValidation.errors.join('; ')}`,
+          });
+          continue;
+        }
+
+        const item: NestingInputItem = {
+          id: items.length, // Use current array length as ID (0, 1, 2, ...)
+          quantity: quantity,
+          shape: {
+            exterior: part.exterior,
+            interiors: part.holes,
+          },
+          allowed_rotations: config.allowRotations ? [0, 90, 180, 270] : [0],
+          metadata: {
+            filename: file.name,
+            partIndex: part.id,
+            originalEntityCount: allEntities.length,
+            contourCount: contours.length,
+            sourceContourIndices: part.sourceContourIndices,
+            boundingBox: part.boundingBox,
+          },
+        };
+
+        items.push(item);
+        partsAddedFromFile++;
+      }
+
+      console.log(
+        `  ✓ Successfully converted ${file.name}: ${partsAddedFromFile} part(s) added`
+      );
     } catch (error) {
       console.error(`Error processing ${file.name}:`, error);
       errors.push({
@@ -462,54 +715,23 @@ function entityToPoints(
       break;
     }
 
-    default:
-      console.warn(`entityToPoints: Unknown entity type ${entity.type}`);
+    default: {
+      // Handle unknown entity types safely
+      const unknownEntity = entity as DxfEntity;
+      console.warn(`entityToPoints: Unknown entity type ${unknownEntity.type}`);
+    }
   }
 
   return points;
 }
 
-/**
- * Detect exterior and holes from multiple polygons
- */
-function detectShapeFromPolygons(polygons: PointTuple[][]): {
-  exterior: PointTuple[];
-  holes: PointTuple[][];
-  boundingBox: BoundingBox;
-} {
-  if (polygons.length === 0) {
-    return {
-      exterior: [],
-      holes: [],
-      boundingBox: { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 },
-    };
-  }
-
-  // Single polygon - it's the exterior
-  if (polygons.length === 1) {
-    return {
-      exterior: polygons[0],
-      holes: [],
-      boundingBox: calculateBoundingBox(polygons[0]),
-    };
-  }
-
-  // Multiple polygons - use area to detect exterior vs holes
-  const shape = detectShape(polygons);
-
-  return {
-    exterior: shape.exterior,
-    holes: shape.holes,
-    boundingBox: calculateBoundingBox(shape.exterior),
-  };
-}
 
 /**
  * Validate polygon for degenerate cases
  */
 function validatePolygon(
   polygon: PointTuple[],
-  filename: string
+  _filename: string
 ): PolygonValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];

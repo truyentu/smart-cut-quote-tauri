@@ -217,6 +217,17 @@ export function buildContours(
     `  Building contours from ${entities.length - used.size} remaining entities...`
   );
 
+  // Debug: Print all entities with their start/end points
+  console.log('  === Entity endpoints for debugging ===');
+  entities.forEach((entity, idx) => {
+    if (!used.has(idx)) {
+      const start = getStartPoint(entity);
+      const end = getEndPoint(entity);
+      console.log(`    Entity ${idx} (${entity.type}): start(${start.x.toFixed(2)}, ${start.y.toFixed(2)}) -> end(${end.x.toFixed(2)}, ${end.y.toFixed(2)})`);
+    }
+  });
+  console.log('  === End entity list ===');
+
   for (let i = 0; i < entities.length; i++) {
     if (used.has(i)) continue;
 
@@ -225,9 +236,10 @@ export function buildContours(
     used.add(i);
 
     let currentEndPoint = getEndPoint(startEntity);
+    const startEntityStart = getStartPoint(startEntity);
     let foundConnection = true;
 
-    console.log(`  Starting new contour from entity ${i} (${startEntity.type})`);
+    console.log(`  Starting new contour from entity ${i} (${startEntity.type}), start(${startEntityStart.x.toFixed(2)}, ${startEntityStart.y.toFixed(2)}) -> end(${currentEndPoint.x.toFixed(2)}, ${currentEndPoint.y.toFixed(2)})`);
 
     // Keep searching for connected entities
     while (foundConnection) {
@@ -283,23 +295,27 @@ export function buildContours(
     const closingDistance = pointDistance(firstPoint, lastPoint);
     const isClosed = closingDistance < tolerance;
 
+    // Auto-close if requested and almost closed (within tolerance * 10)
+    // Only auto-close if gap is small enough to be considered a rounding error
+    const canAutoClose = autoClose && pointsMatch(firstPoint, lastPoint, tolerance * 10);
+    const isActuallyClosed = isClosed || canAutoClose;
+
     console.log(
-      `  Contour completed: ${contour.length} entities, closing distance: ${closingDistance.toFixed(3)}, closed: ${isClosed}`
+      `  Contour completed: ${contour.length} entities, closing distance: ${closingDistance.toFixed(3)}, closed: ${isClosed}, canAutoClose: ${canAutoClose}`
     );
 
-    // Auto-close if requested and almost closed
-    if (!isClosed && autoClose && pointsMatch(firstPoint, lastPoint, tolerance * 10)) {
+    if (!isClosed && canAutoClose) {
       console.log(
-        `Auto-closing contour (distance: ${pointDistance(firstPoint, lastPoint).toFixed(3)})`
+        `Auto-closing contour (distance: ${closingDistance.toFixed(3)})`
       );
     }
 
     contours.push({
       entities: contour,
-      closed: isClosed || autoClose,
+      closed: isActuallyClosed,
       single: false,
       boundingBox: getContourBoundingBox(contour),
-      warning: !isClosed && !autoClose ? 'Open contour detected' : null,
+      warning: !isActuallyClosed ? 'Open contour detected' : null,
     });
   }
 

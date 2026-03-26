@@ -21,8 +21,10 @@ export function arcToPoints(
 ): PointTuple[] {
   const points: PointTuple[] = [];
 
-  const startAngle = (arc.startAngle * Math.PI) / 180;
-  const endAngle = (arc.endAngle * Math.PI) / 180;
+  // NOTE: dxf-parser already converts DXF angles from degrees to RADIANS
+  // DO NOT convert again!
+  const startAngle = arc.startAngle;
+  const endAngle = arc.endAngle;
 
   // Handle angle wrap-around (e.g., 350° to 10°)
   let totalAngle = endAngle - startAngle;
@@ -402,6 +404,144 @@ export function splineToPoints(
   return filteredPoints;
 }
 
+// ============================================
+// POINT-IN-POLYGON (WINDING NUMBER ALGORITHM)
+// ============================================
+
+/**
+ * Determine if point (px, py) is on the left side of line from (x1,y1) to (x2,y2)
+ * Returns: >0 if left, <0 if right, =0 if on line
+ */
+function isLeft(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  px: number,
+  py: number
+): number {
+  return (x2 - x1) * (py - y1) - (px - x1) * (y2 - y1);
+}
+
+/**
+ * Point-in-polygon test using Winding Number algorithm
+ * More robust than ray casting for complex polygons
+ *
+ * @param point - Point to test [x, y]
+ * @param polygon - Array of points forming closed polygon
+ * @returns true if point is inside polygon
+ */
+export function pointInPolygon(
+  point: PointTuple,
+  polygon: PointTuple[]
+): boolean {
+  if (polygon.length < 3) return false;
+
+  const [px, py] = point;
+  let windingNumber = 0;
+  const n = polygon.length;
+
+  for (let i = 0; i < n; i++) {
+    const [x1, y1] = polygon[i];
+    const [x2, y2] = polygon[(i + 1) % n];
+
+    if (y1 <= py) {
+      // Upward crossing
+      if (y2 > py) {
+        if (isLeft(x1, y1, x2, y2, px, py) > 0) {
+          windingNumber++;
+        }
+      }
+    } else {
+      // Downward crossing
+      if (y2 <= py) {
+        if (isLeft(x1, y1, x2, y2, px, py) < 0) {
+          windingNumber--;
+        }
+      }
+    }
+  }
+
+  return windingNumber !== 0;
+}
+
+/**
+ * Check if polygonA fully contains polygonB
+ * (All vertices of B are inside A)
+ *
+ * @param outer - Outer polygon
+ * @param inner - Inner polygon to test
+ * @returns true if outer contains inner
+ */
+export function polygonContains(
+  outer: PointTuple[],
+  inner: PointTuple[]
+): boolean {
+  // Quick check: test first point
+  if (!pointInPolygon(inner[0], outer)) {
+    return false;
+  }
+
+  // For robustness, check a few more points
+  // (In case first point is exactly on edge)
+  const checkIndices = [
+    0,
+    Math.floor(inner.length / 3),
+    Math.floor((inner.length * 2) / 3),
+  ];
+
+  for (const idx of checkIndices) {
+    if (!pointInPolygon(inner[idx], outer)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Calculate centroid of polygon
+ */
+export function polygonCentroid(polygon: PointTuple[]): PointTuple {
+  if (polygon.length === 0) return [0, 0];
+
+  let sumX = 0;
+  let sumY = 0;
+
+  for (const [x, y] of polygon) {
+    sumX += x;
+    sumY += y;
+  }
+
+  return [sumX / polygon.length, sumY / polygon.length];
+}
+
+/**
+ * Ensure polygon has counter-clockwise winding order
+ * Reverse if currently clockwise
+ */
+export function ensureCCW(polygon: PointTuple[]): PointTuple[] {
+  const area = calculateSignedArea(polygon);
+  if (area < 0) {
+    // Currently clockwise, reverse to CCW
+    return [...polygon].reverse();
+  }
+  return polygon;
+}
+
+/**
+ * Ensure polygon has clockwise winding order
+ * Reverse if currently counter-clockwise
+ */
+export function ensureCW(polygon: PointTuple[]): PointTuple[] {
+  const area = calculateSignedArea(polygon);
+  if (area > 0) {
+    // Currently CCW, reverse to CW
+    return [...polygon].reverse();
+  }
+  return polygon;
+}
+
 export default {
   arcToPoints,
   circleToPoints,
@@ -413,4 +553,9 @@ export default {
   closeContour,
   calculateBoundingBox,
   splineToPoints,
+  pointInPolygon,
+  polygonContains,
+  polygonCentroid,
+  ensureCCW,
+  ensureCW,
 };

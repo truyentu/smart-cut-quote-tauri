@@ -79,6 +79,99 @@ export function filterEntitiesByLayer(
 }
 
 /**
+ * Filter out entities on annotation/text/dimension layers
+ *
+ * Common annotation layer names in CAD:
+ * - TEXT, TEXTS, TXT, ANNOTATION, ANNOTATIONS
+ * - DIM, DIMS, DIMENSION, DIMENSIONS
+ * - DEFPOINTS (AutoCAD default dimension layer)
+ * - NOTE, NOTES, LABEL, LABELS
+ * - TITLE, TITLEBLOCK, BORDER
+ * - HATCH (hatching patterns, not cut geometry)
+ * - SYMBOL, SYMBOLS
+ * - VIEWPORT
+ */
+const ANNOTATION_LAYER_KEYWORDS = [
+  'text', 'txt', 'annotation', 'annot',
+  'dim', 'dimension',
+  'defpoints',
+  'note', 'label',
+  'title', 'titleblock', 'border',
+  'hatch',
+  'symbol',
+  'viewport',
+  'markup',
+  'leader',
+  'detail', // "DETAIL VIEW" labels
+];
+
+export function filterOutAnnotationLayers(entities: DxfEntity[]): DxfEntity[] {
+  const before = entities.length;
+  const filtered = entities.filter((entity) => {
+    if (!entity.layer) return true; // Keep entities without layer info
+    const layerLower = entity.layer.toLowerCase().trim();
+    // Check if layer name contains any annotation keyword
+    const isAnnotation = ANNOTATION_LAYER_KEYWORDS.some(keyword =>
+      layerLower.includes(keyword)
+    );
+    if (isAnnotation) {
+      console.log(`  Filtered out ${entity.type} on annotation layer: "${entity.layer}"`);
+    }
+    return !isAnnotation;
+  });
+  if (before !== filtered.length) {
+    console.log(`  Layer filter: ${before} → ${filtered.length} entities (removed ${before - filtered.length} on annotation layers)`);
+  }
+  return filtered;
+}
+
+/**
+ * Filter out annotation/construction line types
+ * Only keep entities with continuous or default line types (actual geometry)
+ *
+ * Annotation line types to exclude:
+ * - CENTERX2, CENTER, CENTER2 (center lines)
+ * - HIDDEN, HIDDEN2 (hidden lines)
+ * - PHANTOM, PHANTOM2 (phantom lines)
+ * - DOT, DOT2 (dotted lines)
+ * - DASHDOT, etc.
+ */
+export function filterOutAnnotationLineTypes(entities: DxfEntity[]): DxfEntity[] {
+  // Line types that represent actual geometry (not annotations)
+  const geometryLineTypes = [
+    'Continuous',
+    'CONTINUOUS',
+    'continuous',
+    'ByLayer',
+    'BYLAYER',
+    'bylayer',
+    'ByBlock',
+    'BYBLOCK',
+    'byblock',
+    '', // Empty/default
+    undefined,
+  ];
+
+  return entities.filter((entity) => {
+    const lineType = (entity as { lineType?: string }).lineType;
+
+    // If no line type specified, assume it's geometry
+    if (!lineType) return true;
+
+    // Check if it's a geometry line type
+    const isGeometry = geometryLineTypes.some(
+      (gt) => gt !== undefined && lineType.toLowerCase() === gt.toLowerCase()
+    );
+
+    if (!isGeometry) {
+      console.log(`  Filtered out ${entity.type} with lineType: ${lineType} (annotation)`);
+    }
+
+    return isGeometry;
+  });
+}
+
+/**
  * Get all unique layers in DXF
  */
 export function getLayers(dxf: DxfDocument): string[] {
@@ -138,11 +231,12 @@ export function getStartPoint(entity: DxfEntity): Point2D {
     }
 
     case 'ARC': {
+      // NOTE: dxf-parser already converts DXF angles from degrees to RADIANS
+      // DO NOT convert again!
       const arcEntity = entity as DxfArcEntity;
-      const startAngle = (arcEntity.startAngle * Math.PI) / 180;
       return {
-        x: arcEntity.center.x + arcEntity.radius * Math.cos(startAngle),
-        y: arcEntity.center.y + arcEntity.radius * Math.sin(startAngle),
+        x: arcEntity.center.x + arcEntity.radius * Math.cos(arcEntity.startAngle),
+        y: arcEntity.center.y + arcEntity.radius * Math.sin(arcEntity.startAngle),
         z: arcEntity.center.z || 0,
       };
     }
@@ -197,11 +291,12 @@ export function getEndPoint(entity: DxfEntity): Point2D {
     }
 
     case 'ARC': {
+      // NOTE: dxf-parser already converts DXF angles from degrees to RADIANS
+      // DO NOT convert again!
       const arcEntity = entity as DxfArcEntity;
-      const endAngle = (arcEntity.endAngle * Math.PI) / 180;
       return {
-        x: arcEntity.center.x + arcEntity.radius * Math.cos(endAngle),
-        y: arcEntity.center.y + arcEntity.radius * Math.sin(endAngle),
+        x: arcEntity.center.x + arcEntity.radius * Math.cos(arcEntity.endAngle),
+        y: arcEntity.center.y + arcEntity.radius * Math.sin(arcEntity.endAngle),
         z: arcEntity.center.z || 0,
       };
     }
@@ -305,14 +400,13 @@ function getEntityPoints(entity: DxfEntity, segments: number = 16): Point2D[] {
     }
 
     case 'ARC': {
+      // NOTE: dxf-parser already converts DXF angles from degrees to RADIANS
       const arcEntity = entity as DxfArcEntity;
-      const startAngle = (arcEntity.startAngle * Math.PI) / 180;
-      const endAngle = (arcEntity.endAngle * Math.PI) / 180;
-      let totalAngle = endAngle - startAngle;
+      let totalAngle = arcEntity.endAngle - arcEntity.startAngle;
       if (totalAngle < 0) totalAngle += 2 * Math.PI;
 
       for (let i = 0; i <= segments; i++) {
-        const angle = startAngle + (totalAngle * i) / segments;
+        const angle = arcEntity.startAngle + (totalAngle * i) / segments;
         points.push({
           x: arcEntity.center.x + arcEntity.radius * Math.cos(angle),
           y: arcEntity.center.y + arcEntity.radius * Math.sin(angle),
