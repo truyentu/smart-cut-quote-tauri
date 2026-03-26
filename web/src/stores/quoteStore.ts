@@ -308,17 +308,41 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
     set({ isLoading: true });
 
     try {
+      const { extractDxfMetadata } = await import('@/lib/dxf/extractMetadata');
+
       const newFiles: DxfFile[] = await Promise.all(
         Array.from(fileList).map(async (file) => {
           const content = await file.text();
+          const id = `file-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+          // Extract metadata (non-blocking — file still gets added if extraction fails)
+          let metadata: DxfFile['metadata'] = undefined;
+          let status: DxfFile['status'] = 'completed';
+          let errorMessage: string | undefined;
+
+          try {
+            const meta = await extractDxfMetadata(file.name, content);
+            if (meta) {
+              metadata = meta;
+            } else {
+              status = 'error';
+              errorMessage = 'Failed to parse DXF geometry';
+            }
+          } catch (err) {
+            console.warn(`Metadata extraction failed for ${file.name}:`, err);
+            // Don't block — file can still be used without metadata
+          }
+
           return {
-            id: `file-${Date.now()}-${Math.random()}`,
+            id,
             name: file.name,
             content,
             size: file.size,
             quantity: 1,
             material: null,
-            status: 'completed' as const,
+            status,
+            errorMessage,
+            metadata,
           };
         })
       );
