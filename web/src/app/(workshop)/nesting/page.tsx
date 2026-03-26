@@ -18,6 +18,8 @@ import { useQuoteStore } from '@/stores/quoteStore';
 import { useWorkshopStore } from '@/stores/workshopStore';
 import { supabase } from '@/lib/supabase/client';
 import { Play, Save, Loader2, RefreshCw } from 'lucide-react';
+import { runNesting, initWasm } from '@/lib/wasm/nestingEngine';
+import type { DxfFileData, NestingConfig } from '@/lib/wasm/nestingEngine';
 
 export default function NestingPage() {
   const files = useQuoteStore((s) => s.files);
@@ -90,23 +92,54 @@ export default function NestingPage() {
   const handleRunNesting = async () => {
     setIsNesting(true);
     setError(null);
-    try {
-      // TODO: Call WASM nesting engine
-      // const result = await runNestingWorkflow(files, stripHeight, partSpacing, timeLimit, nestingMode);
-      // setNestingResult(result);
 
-      console.log('Nesting with params:', {
+    try {
+      const validFiles = files.filter((f) => f.status !== 'error' && f.content);
+      if (validFiles.length === 0) {
+        throw new Error('No valid files to nest');
+      }
+
+      // Initialize WASM
+      await initWasm();
+
+      // Prepare DXF file data
+      const dxfFiles: DxfFileData[] = validFiles.map((f) => ({
+        id: f.id,
+        name: f.name,
+        content: f.content,
+        quantity: f.quantity,
+      }));
+
+      // Build nesting config from page parameters
+      const config: NestingConfig = {
+        stripWidth: 0,
         stripHeight,
-        partSpacing,
-        timeLimit,
-        nestingMode,
+        spacing: partSpacing,
+        timeLimitSecs: timeLimit,
+        mode: nestingMode,
+        useEarlyTermination: true,
+        seed: 42,
+      };
+
+      console.log('Running WASM nesting:', {
+        fileCount: dxfFiles.length,
+        config,
       });
-      setError(
-        'WASM nesting engine not yet integrated. Use "Calculate Quote" in Part Library.'
+
+      // Run nesting
+      const result = await runNesting(dxfFiles, config);
+
+      // Store result
+      setNestingResult(result);
+      setHasLibraryResult(false); // This is a fresh calculation, not from library
+
+      console.log(
+        `Nesting completed: ${(result.utilization * 100).toFixed(1)}% utilization, ${result.computationTimeSecs.toFixed(1)}s`
       );
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Nesting failed';
+      console.error('Nesting error:', err);
       setError(message);
     } finally {
       setIsNesting(false);
