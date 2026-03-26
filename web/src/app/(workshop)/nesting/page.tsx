@@ -1,0 +1,427 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useQuoteStore } from '@/stores/quoteStore';
+import { useWorkshopStore } from '@/stores/workshopStore';
+import { supabase } from '@/lib/supabase/client';
+import { Play, Save, Loader2, RefreshCw } from 'lucide-react';
+
+export default function NestingPage() {
+  const files = useQuoteStore((s) => s.files);
+  const nestingResult = useQuoteStore((s) => s.nestingResult);
+  const setNestingResult = useQuoteStore((s) => s.setNestingResult);
+  const materialCostsByType = useQuoteStore((s) => s.materialCostsByType);
+  const setMaterialCostsByType = useQuoteStore((s) => s.setMaterialCostsByType);
+  const currentWorkshop = useWorkshopStore((s) => s.currentWorkshop);
+
+  // Nesting parameters
+  const [stripHeight, setStripHeight] = useState(6000);
+  const [partSpacing, setPartSpacing] = useState(5);
+  const [timeLimit, setTimeLimit] = useState(60);
+  const [nestingMode, setNestingMode] = useState<'quick' | 'production'>('quick');
+
+  // UI state
+  const [isNesting, setIsNesting] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [applySuccess, setApplySuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hasLibraryResult, setHasLibraryResult] = useState(false);
+
+  // Check if nesting result already loaded from Part Library
+  useEffect(() => {
+    if (nestingResult && nestingResult.svg) {
+      setHasLibraryResult(true);
+      console.log(
+        `Nesting result loaded from Part Library: ${(nestingResult.utilization * 100).toFixed(1)}% utilization`
+      );
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load nesting settings from Supabase
+  useEffect(() => {
+    if (!currentWorkshop) return;
+
+    const loadSettings = async () => {
+      try {
+        const { data } = await (supabase
+          .from('workshop_settings' as never)
+          .select('key, value')
+          .eq('workshop_id', currentWorkshop.workshop_id)
+          .in('key', [
+            'nesting_strip_height',
+            'nesting_part_spacing',
+            'nesting_time_limit',
+          ]) as unknown as Promise<{
+          data: { key: string; value: string }[] | null;
+        }>);
+
+        if (data) {
+          for (const row of data) {
+            if (row.key === 'nesting_strip_height')
+              setStripHeight(parseFloat(row.value) || 6000);
+            if (row.key === 'nesting_part_spacing')
+              setPartSpacing(parseFloat(row.value) || 5);
+            if (row.key === 'nesting_time_limit')
+              setTimeLimit(parseFloat(row.value) || 60);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load nesting settings:', err);
+      }
+    };
+
+    loadSettings();
+  }, [currentWorkshop]);
+
+  // Run nesting
+  const handleRunNesting = async () => {
+    setIsNesting(true);
+    setError(null);
+    try {
+      // TODO: Call WASM nesting engine
+      // const result = await runNestingWorkflow(files, stripHeight, partSpacing, timeLimit, nestingMode);
+      // setNestingResult(result);
+
+      console.log('Nesting with params:', {
+        stripHeight,
+        partSpacing,
+        timeLimit,
+        nestingMode,
+      });
+      setError(
+        'WASM nesting engine not yet integrated. Use "Calculate Quote" in Part Library.'
+      );
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Nesting failed';
+      setError(message);
+    } finally {
+      setIsNesting(false);
+    }
+  };
+
+  // Apply to Quote - sync material costs back to store
+  const handleApplyToQuote = async () => {
+    if (!nestingResult) return;
+    setApplying(true);
+
+    try {
+      // Load markup setting
+      let materialMarkup = 0;
+      if (currentWorkshop) {
+        const { data } = await (supabase
+          .from('workshop_settings' as never)
+          .select('value')
+          .eq('workshop_id', currentWorkshop.workshop_id)
+          .eq('key', 'default_material_markup')
+          .single() as unknown as Promise<{
+          data: { value: string } | null;
+        }>);
+        if (data) materialMarkup = parseFloat(data.value) || 0;
+      }
+      const markupMultiplier = 1 + materialMarkup / 100;
+
+      // Group files by material + thickness
+      const materialGroups = new Map<
+        string,
+        { materialGroup: string; thickness: number; files: typeof files }
+      >();
+      for (const file of files) {
+        const matGroup = file.materialGroup || 'Unknown';
+        const matThickness = file.materialThickness || 0;
+        const key = `${matGroup}-${matThickness}mm`;
+        if (!materialGroups.has(key)) {
+          materialGroups.set(key, {
+            materialGroup: matGroup,
+            thickness: matThickness,
+            files: [],
+          });
+        }
+        materialGroups.get(key)!.files.push(file);
+      }
+
+      // Load material stock for cost calculation
+      const updatedCosts: typeof materialCostsByType = [];
+
+      if (currentWorkshop) {
+        interface MaterialStockRow {
+          name: string;
+          grade: string;
+          thickness: number;
+          price_per_kg: number;
+          density: number;
+        }
+
+        const { data: materials } = await (supabase
+          .from('workshop_material_stock' as never)
+          .select('*')
+          .eq('workshop_id', currentWorkshop.workshop_id)
+          .eq('is_active', true) as unknown as Promise<{
+          data: MaterialStockRow[] | null;
+        }>);
+
+        for (const [, group] of materialGroups) {
+          const mat = materials?.find(
+            (m) =>
+              m.name === group.materialGroup &&
+              m.thickness === group.thickness
+          );
+          if (!mat) continue;
+
+          const stripArea =
+            (nestingResult.stripWidth * nestingResult.stripHeight) / 1_000_000; // m²
+          const volume = stripArea * (group.thickness / 1000); // m³
+          const density = mat.density ?? 7850;
+          const pricePerKg = mat.price_per_kg ?? 0;
+          const weight = volume * density; // kg
+          const baseCost = weight * pricePerKg;
+          const totalCost = baseCost * markupMultiplier;
+
+          updatedCosts.push({
+            materialGroup: group.materialGroup,
+            grade: mat.grade ?? '',
+            thickness: group.thickness,
+            area: Math.round(stripArea * 100) / 100,
+            totalCost: Math.round(totalCost * 100) / 100,
+          });
+        }
+      }
+
+      setMaterialCostsByType(updatedCosts);
+      setApplySuccess(true);
+      setTimeout(() => setApplySuccess(false), 5000);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to apply nesting result';
+      console.error('Failed to apply to quote:', err);
+      setError(message);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  // Derive itemsPlaced from placements array
+  const itemsPlaced = nestingResult?.placements?.length ?? 0;
+
+  // Build SVG data URI from inline SVG string
+  const svgDataUrl = nestingResult?.svg
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(nestingResult.svg)}`
+    : null;
+
+  return (
+    <div className="flex gap-4 p-4 h-[calc(100vh-56px)]">
+      {/* Left Panel - Parameters */}
+      <div className="w-[300px] flex flex-col gap-3 shrink-0">
+        <Card>
+          <CardHeader className="py-3">
+            <CardTitle className="text-sm">Nesting Parameters</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Strip Height (mm)</Label>
+              <Input
+                type="number"
+                value={stripHeight}
+                onChange={(e) => setStripHeight(Number(e.target.value))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Part Spacing (mm)</Label>
+              <Input
+                type="number"
+                value={partSpacing}
+                onChange={(e) => setPartSpacing(Number(e.target.value))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Time Limit (s)</Label>
+              <Input
+                type="number"
+                value={timeLimit}
+                onChange={(e) => setTimeLimit(Number(e.target.value))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Mode</Label>
+              <Select
+                value={nestingMode}
+                onValueChange={(val: string) =>
+                  setNestingMode(val as 'quick' | 'production')
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="quick">Quick</SelectItem>
+                  <SelectItem value="production">Production</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <Button
+              className="w-full"
+              onClick={handleRunNesting}
+              disabled={isNesting || files.length === 0}
+            >
+              {isNesting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Nesting...
+                </>
+              ) : hasLibraryResult ? (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4" /> Recalculate
+                </>
+              ) : (
+                <>
+                  <Play className="mr-2 h-4 w-4" /> Run Nesting
+                </>
+              )}
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Files List */}
+        <Card className="flex-1 overflow-auto">
+          <CardHeader className="py-3">
+            <CardTitle className="text-sm">Files ({files.length})</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1">
+            {files.map((file) => (
+              <div
+                key={file.id}
+                className="text-xs py-1 border-b last:border-0 flex justify-between"
+              >
+                <span className="truncate">{file.name}</span>
+                <Badge variant="outline" className="text-[10px] ml-1">
+                  &times;{file.quantity}
+                </Badge>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+
+        {/* Apply to Quote section */}
+        {nestingResult && (
+          <Card>
+            <CardHeader className="py-3">
+              <CardTitle className="text-sm">Cost Impact</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {/* Current material costs */}
+              {materialCostsByType.length > 0 && (
+                <div className="space-y-1 p-2 bg-muted rounded text-xs">
+                  {materialCostsByType.map((mc, idx) => (
+                    <div key={idx} className="flex justify-between">
+                      <span>
+                        {mc.materialGroup} {mc.thickness}mm
+                      </span>
+                      <span className="font-mono">
+                        {mc.totalCost.toLocaleString('vi-VN')} ₫
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <Button
+                variant="default"
+                className="w-full bg-green-600 hover:bg-green-700"
+                onClick={handleApplyToQuote}
+                disabled={applying || !nestingResult}
+              >
+                {applying ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />{' '}
+                    Applying...
+                  </>
+                ) : (
+                  <>
+                    <Save className="mr-2 h-4 w-4" /> Apply to Quote
+                  </>
+                )}
+              </Button>
+
+              {applySuccess && (
+                <Alert>
+                  <AlertDescription className="text-xs">
+                    Nesting result applied to quote successfully
+                  </AlertDescription>
+                </Alert>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      {/* Right Panel - SVG Viewer */}
+      <Card className="flex-1 overflow-hidden">
+        <CardContent className="p-4 h-full flex flex-col">
+          {error && (
+            <Alert variant="destructive" className="mb-2">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+
+          {hasLibraryResult && nestingResult && (
+            <Alert className="mb-2">
+              <AlertDescription className="text-sm">
+                Loaded from Part Library (
+                {(nestingResult.utilization * 100).toFixed(1)}% utilization).
+                You can recalculate with different parameters.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* Utilization + Stats chips */}
+          {nestingResult && (
+            <div className="flex gap-2 mb-3 flex-wrap">
+              <Badge
+                variant={
+                  nestingResult.utilization > 0.8 ? 'default' : 'secondary'
+                }
+              >
+                Utilization: {(nestingResult.utilization * 100).toFixed(1)}%
+              </Badge>
+              <Badge variant="outline">Items: {itemsPlaced}</Badge>
+              <Badge variant="outline">
+                {nestingResult.stripWidth?.toFixed(0)} &times;{' '}
+                {nestingResult.stripHeight?.toFixed(0)} mm
+              </Badge>
+            </div>
+          )}
+
+          {/* SVG Display */}
+          <div className="flex-1 border rounded bg-white flex items-center justify-center overflow-auto">
+            {svgDataUrl ? (
+              <img
+                src={svgDataUrl}
+                alt="Nesting visualization"
+                className="max-w-full max-h-full object-contain"
+              />
+            ) : (
+              <div className="text-muted-foreground text-sm text-center px-4">
+                {files.length === 0
+                  ? 'No parts uploaded. Go to Part Library first.'
+                  : 'Click "Run Nesting" or use "Calculate Quote" in Part Library to generate nesting visualization.'}
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
