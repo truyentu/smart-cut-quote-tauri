@@ -132,6 +132,9 @@ interface QuoteState {
   // Part Library
   materialCostsByType: MaterialCostByType[];
 
+  // Batched nesting results
+  batchedNestingResults: Record<string, NestingResult> | null;
+
   // Loading states
   isLoading: boolean;
   error: string | null;
@@ -178,6 +181,10 @@ interface QuoteActions {
   // Order submission
   submitOrder: () => Promise<void>;
 
+  // Quote persistence
+  saveQuote: (workshopId: string) => Promise<{ id: string; quoteNumber: string }>;
+  resetQuote: () => void;
+
   // Utils
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
@@ -200,6 +207,7 @@ const initialState: QuoteState = {
   referralCode: '',
   referralDiscount: 0,
   materialCostsByType: [],
+  batchedNestingResults: null,
   orderId: null,
   orderNumber: null,
   isLoading: false,
@@ -350,9 +358,7 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
   // Nesting & Pricing
   setNestingInput: (input) => set({ nestingInput: input }),
   setNestingResult: (result) => set({ nestingResult: result }),
-  setBatchedNestingResults: (_results) => {
-    // TODO: Apply batched nesting results per material type
-  },
+  setBatchedNestingResults: (results) => set({ batchedNestingResults: results }),
   setQuoteSummary: (summary) => set({ quoteSummary: summary }),
   setMaterialCostsByType: (costs) => set({ materialCostsByType: costs }),
 
@@ -433,6 +439,85 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
       throw error;
     }
   },
+
+  // Quote persistence
+  saveQuote: async (workshopId: string) => {
+    set({ isLoading: true, error: null });
+
+    try {
+      const state = get();
+
+      // Generate quote number via RPC
+      const { supabase } = await import('@/lib/supabase/client');
+
+      const { data: quoteNumber, error: rpcError } = await supabase.rpc(
+        'generate_quote_number',
+        { p_workshop_id: workshopId }
+      );
+
+      if (rpcError) throw new Error(`Failed to generate quote number: ${rpcError.message}`);
+
+      const quoteData = {
+        clientName: state.customerName || 'Walk-in',
+        clientPhone: state.customerPhone || '',
+        files: state.files.map((f) => ({
+          id: f.id,
+          name: f.name,
+          quantity: f.quantity,
+          materialGroup: f.materialGroup,
+          materialGrade: f.materialGrade,
+          materialThickness: f.materialThickness,
+          machine: f.machine,
+          operations: f.operations,
+          unitFabricationCost: f.unitFabricationCost,
+          totalFabricationCost: f.totalFabricationCost,
+          priceMarkup: f.priceMarkup,
+          metadata: f.metadata,
+        })),
+        nestingResult: state.nestingResult
+          ? {
+              utilization: state.nestingResult.utilization,
+              stripWidth: state.nestingResult.stripWidth,
+              stripHeight: state.nestingResult.stripHeight,
+            }
+          : null,
+        materialCostsByType: state.materialCostsByType,
+        totalFabricationCost: state.files.reduce(
+          (sum, f) => sum + (f.totalFabricationCost || 0),
+          0
+        ),
+        totalMaterialCost: state.materialCostsByType.reduce(
+          (sum, mc) => sum + (mc.totalCost || 0),
+          0
+        ),
+        totalCost:
+          state.files.reduce((sum, f) => sum + (f.totalFabricationCost || 0), 0) +
+          state.materialCostsByType.reduce((sum, mc) => sum + (mc.totalCost || 0), 0),
+      };
+
+      const { data: insertedQuote, error: insertError } = await supabase
+        .from('workshop_quotes')
+        .insert({
+          workshop_id: workshopId,
+          quote_number: quoteNumber,
+          status: 'draft',
+          data: quoteData,
+        })
+        .select('id, quote_number')
+        .single();
+
+      if (insertError) throw new Error(`Failed to save quote: ${insertError.message}`);
+
+      set({ isLoading: false });
+      return { id: insertedQuote.id, quoteNumber: insertedQuote.quote_number };
+    } catch (error: any) {
+      console.error('Save quote error:', error);
+      set({ error: error.message, isLoading: false });
+      throw error;
+    }
+  },
+
+  resetQuote: () => set({ ...initialState }),
 
   // Utils
   setLoading: (loading) => set({ isLoading: loading }),
