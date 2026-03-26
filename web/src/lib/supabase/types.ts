@@ -141,6 +141,44 @@ export interface Database {
           last_used_at?: string | null
         }
       }
+      workshop_members: {
+        Row: {
+          id: string
+          workshop_id: string
+          user_id: string
+          role: string
+          invited_by: string | null
+          invited_at: string | null
+          joined_at: string
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          user_id: string
+          role?: string
+          invited_by?: string | null
+          invited_at?: string | null
+          joined_at?: string
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          user_id?: string
+          role?: string
+          invited_by?: string | null
+          invited_at?: string | null
+          joined_at?: string
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
       sync_logs: {
         Row: {
           id: string
@@ -229,6 +267,25 @@ export interface Database {
       update_referral_usage: {
         Args: { p_code: string; p_discount_amount: number }
         Returns: void
+      }
+      get_user_workshops: {
+        Args: Record<string, never>
+        Returns: {
+          workshop_id: string
+          workshop_name: string
+          subdomain: string
+          role: string
+          joined_at: string
+        }[]
+      }
+      get_workshop_by_subdomain: {
+        Args: { p_subdomain: string }
+        Returns: {
+          workshop_id: string
+          workshop_name: string
+          subdomain: string
+          role: string
+        }[]
       }
     }
   }
