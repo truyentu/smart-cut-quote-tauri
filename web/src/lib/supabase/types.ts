@@ -270,6 +270,120 @@ export interface Database {
         }
         Relationships: []
       }
+      material_stock: {
+        Row: {
+          id: string
+          workshop_id: string
+          name: string
+          grade: string
+          thickness: number
+          price_per_kg: number | null
+          density: number | null
+          cutting_speed: number | null
+          pierce_cost: number | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          name: string
+          grade: string
+          thickness: number
+          price_per_kg?: number | null
+          density?: number | null
+          cutting_speed?: number | null
+          pierce_cost?: number | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          name?: string
+          grade?: string
+          thickness?: number
+          price_per_kg?: number | null
+          density?: number | null
+          cutting_speed?: number | null
+          pierce_cost?: number | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      machines: {
+        Row: {
+          id: string
+          workshop_id: string
+          name: string
+          hourly_rate: number
+          max_thickness: number | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          name: string
+          hourly_rate: number
+          max_thickness?: number | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          name?: string
+          hourly_rate?: number
+          max_thickness?: number | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      operations: {
+        Row: {
+          id: string
+          workshop_id: string
+          name: string
+          cost_type: string
+          cost: number
+          time_minutes: number | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          name: string
+          cost_type: string
+          cost: number
+          time_minutes?: number | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          name?: string
+          cost_type?: string
+          cost?: number
+          time_minutes?: number | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       v_pending_orders_for_sync: {
