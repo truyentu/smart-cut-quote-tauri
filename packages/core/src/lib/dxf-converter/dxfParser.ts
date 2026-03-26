@@ -29,7 +29,7 @@ export function parseDxf(dxfContent: string): DxfParseResult {
   const parser = new DxfParser();
 
   try {
-    const dxf = parser.parseSync(dxfContent) as DxfDocument;
+    const dxf = parser.parseSync(dxfContent) as unknown as DxfDocument;
     return {
       success: true,
       data: dxf,
@@ -275,7 +275,7 @@ export function getStartPoint(entity: DxfEntity): Point2D {
     }
 
     default:
-      console.warn(`getStartPoint: Unknown entity type ${entity.type}`);
+      console.warn(`getStartPoint: Unknown entity type ${(entity as { type: string }).type}`);
       return { x: 0, y: 0, z: 0 };
   }
 }
@@ -336,7 +336,7 @@ export function getEndPoint(entity: DxfEntity): Point2D {
     }
 
     default:
-      console.warn(`getEndPoint: Unknown entity type ${entity.type}`);
+      console.warn(`getEndPoint: Unknown entity type ${(entity as { type: string }).type}`);
       return { x: 0, y: 0, z: 0 };
   }
 }

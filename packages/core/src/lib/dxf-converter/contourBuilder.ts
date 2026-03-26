@@ -94,7 +94,7 @@ function getEntityPointsForBounds(entity: DxfEntity): Point2D[] {
     }
 
     default:
-      console.warn(`getEntityPointsForBounds: Unknown entity type ${entity.type}`);
+      console.warn(`getEntityPointsForBounds: Unknown entity type ${(entity as { type: string }).type}`);
   }
 
   return points;

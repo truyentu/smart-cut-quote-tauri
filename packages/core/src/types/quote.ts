@@ -241,33 +241,5 @@ export interface MultiBinResult {
   unplacedItemIds: number[];
 }
 
-// Task priority levels
-export type TaskPriority = 'high' | 'medium' | 'low';
-
-// Task type
-export type TaskType = 'auto' | 'custom';
-
-// Task status
-export type TaskStatus = 'pending' | 'completed';
-
-/**
- * Task for reminding sales team
- * - Auto tasks: Created when quote status = 'sent', deleted when status changes
- * - Custom tasks: Created manually by sales team
- */
-export interface Task {
-  id: string;
-  type: TaskType;
-  title: string;
-  description?: string;
-  priority: TaskPriority; // auto tasks always 'high'
-  status: TaskStatus;
-
-  // Link to quote (required for auto tasks)
-  quoteId?: string;
-  quoteName?: string; // e.g., "Q-001"
-  clientName?: string; // e.g., "ABC Company"
-
-  createdAt: Date;
-  completedAt?: Date;
-}
+// Task type (for quote-related tasks)
+export type QuoteTaskType = 'auto' | 'custom';
