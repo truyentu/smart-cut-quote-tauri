@@ -197,10 +197,8 @@ export async function runNesting(
   });
 
   try {
-    // Step 1: Convert DXF files to sparrow JSON format
-    // For now, we'll use a simplified approach
-    // In the future, we can add DXF parsing in WASM too
-    const sparrowInput = convertToSparrowFormat(files, config);
+    // Step 1: Convert DXF files to sparrow JSON format using @smart-cut/core
+    const sparrowInput = await convertToSparrowFormat(files, config);
 
     // Step 2: Prepare config for WASM
     const wasmConfig: Record<string, unknown> = {
@@ -284,21 +282,29 @@ export async function runNesting(
 /**
  * Convert DXF files to sparrow ExtSPInstance format
  *
- * Uses the DXF parser to extract geometry from DXF content
+ * Uses the core DXF converter to extract geometry from DXF content
  */
-function convertToSparrowFormat(files: DxfFileData[], config: NestingConfig) {
-  // Import DXF parser
-  const { mergeDxfToSparrow } = require('@/lib/dxf/parser-fix');
+async function convertToSparrowFormat(files: DxfFileData[], config: NestingConfig) {
+  const { convertDxfToJson } = await import('@smart-cut/core');
 
-  // Parse all DXF files
-  const dxfData = files.map(file => ({
-    id: file.id,
+  // Prepare file inputs for core converter
+  const fileInputs = files.map(file => ({
+    name: file.id,
     content: file.content,
-    quantity: file.quantity
+    quantity: file.quantity,
   }));
 
-  // Merge all DXF files into single sparrow input
-  return mergeDxfToSparrow(dxfData, config.stripHeight);
+  // Convert using core's DXF converter
+  const result = await convertDxfToJson(fileInputs, {
+    stripHeight: config.stripHeight,
+  });
+
+  if (!result.success || !result.json) {
+    const errorMessages = result.errors.map(e => `[${e.file}] ${e.stage}: ${e.message}`).join('; ');
+    throw new Error(`DXF conversion failed: ${errorMessages}`);
+  }
+
+  return result.json;
 }
 
 /**

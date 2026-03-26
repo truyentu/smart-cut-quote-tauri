@@ -6,7 +6,7 @@
 
 import { create } from 'zustand';
 import type { Material, QuoteSummary } from '@/lib/pricing/types';
-import type { NestingInput } from '@/lib/dxf/types';
+import type { SparrowJson } from '@smart-cut/core';
 
 // ===== Types =====
 
@@ -95,7 +95,7 @@ interface QuoteState {
   selectedMaterial: Material | null;
 
   // Nesting & Pricing
-  nestingInput: NestingInput | null; // Input to WASM
+  nestingInput: SparrowJson | null; // Input to WASM
   nestingResult: NestingResult | null; // Output from WASM
   quoteSummary: QuoteSummary | null; // Pricing result
 
@@ -138,7 +138,7 @@ interface QuoteActions {
   setFileQuantity: (id: string, quantity: number) => void;
 
   // Nesting & Pricing
-  setNestingInput: (input: NestingInput) => void;
+  setNestingInput: (input: SparrowJson) => void;
   setNestingResult: (result: NestingResult) => void;
   setQuoteSummary: (summary: QuoteSummary) => void;
 
