@@ -1,0 +1,323 @@
+/**
+ * WASM Nesting Engine Wrapper
+ *
+ * This module provides a TypeScript wrapper around the Rust WASM nesting engine.
+ * It handles initialization and provides a clean API for the frontend.
+ */
+
+// WASM module interface
+interface WasmModule {
+  greet(name: string): string;
+  run_nesting_wasm(json_str: string, config_json: string): string;
+}
+
+let wasmModule: WasmModule | null = null;
+
+/**
+ * Initialize the WASM module
+ * Must be called before using any nesting functions
+ */
+export async function initWasm(): Promise<void> {
+  if (wasmModule) {
+    return; // Already initialized
+  }
+
+  try {
+    // Fetch the WASM JS file as text
+    const response = await fetch('/wasm/smart_cut_wasm.js');
+    if (!response.ok) {
+      throw new Error(`Failed to fetch WASM JS: ${response.statusText}`);
+    }
+
+    const jsCode = await response.text();
+
+    // Create a blob URL for the ES module
+    const blob = new Blob([jsCode], { type: 'application/javascript' });
+    const blobUrl = URL.createObjectURL(blob);
+
+    // Import the module from the blob URL
+    const wasmImport = await import(/* webpackIgnore: true */ blobUrl);
+
+    // Clean up the blob URL
+    URL.revokeObjectURL(blobUrl);
+
+    // Initialize WASM with the .wasm file path
+    await wasmImport.default('/wasm/smart_cut_wasm_bg.wasm');
+
+    wasmModule = {
+      greet: wasmImport.greet,
+      run_nesting_wasm: wasmImport.run_nesting_wasm,
+    };
+
+    console.log('✅ WASM module initialized successfully');
+  } catch (error) {
+    console.error('❌ Failed to initialize WASM module:', error);
+    throw new Error('Failed to load WASM nesting engine');
+  }
+}
+
+/**
+ * Nesting configuration
+ */
+export interface NestingConfig {
+  stripWidth: number;
+  stripHeight: number;
+  spacing: number;
+  timeLimitSecs?: number; // Default: 60s for web
+  seed?: number; // For reproducible results
+  useEarlyTermination?: boolean; // Default: true
+  mode?: 'quick' | 'production'; // Optimization mode
+  multiBin?: {
+    maxSheetWidth: number;
+    maxSheetHeight: number;
+  };
+}
+
+/**
+ * Nesting result from WASM (raw format with snake_case)
+ */
+interface WasmNestingResult {
+  svg: string;
+  utilization: number;
+  strip_width: number;
+  strip_height: number;
+  placements: WasmPlacement[];
+  computation_time_secs: number;
+  multi_bin_result?: WasmMultiBinResult;
+}
+
+interface WasmPlacement {
+  item_id: number;
+  x: number;
+  y: number;
+  rotation: number;
+}
+
+interface WasmMultiBinResult {
+  bins: WasmBinResult[];
+  total_sheets: number;
+  overall_utilization: number;
+  unplaced_item_ids: number[];
+}
+
+interface WasmBinResult {
+  bin_index: number;
+  width_used: number;
+  height: number;
+  max_width: number;
+  placed_items: WasmBinPlacement[];
+  utilization: number;
+}
+
+interface WasmBinPlacement {
+  item_id: number;
+  x: number;
+  y: number;
+  rotation: number;
+  original_strip_x: number;
+}
+
+/**
+ * Nesting result (camelCase for frontend)
+ */
+export interface NestingResult {
+  svg: string;
+  utilization: number;
+  stripWidth: number;
+  stripHeight: number;
+  placements: Placement[];
+  computationTimeSecs: number;
+  multiBinResult?: MultiBinResult;
+}
+
+export interface Placement {
+  itemId: number;
+  x: number;
+  y: number;
+  rotation: number;
+}
+
+export interface MultiBinResult {
+  bins: BinResult[];
+  totalSheets: number;
+  overallUtilization: number;
+  unplacedItemIds: number[];
+}
+
+export interface BinResult {
+  binIndex: number;
+  widthUsed: number;
+  height: number;
+  maxWidth: number;
+  placedItems: BinPlacement[];
+  utilization: number;
+}
+
+export interface BinPlacement {
+  itemId: number;
+  x: number;
+  y: number;
+  rotation: number;
+  originalStripX: number;
+}
+
+/**
+ * DXF file data for nesting
+ */
+export interface DxfFileData {
+  id: string;
+  name: string;
+  content: string; // DXF file content
+  quantity: number;
+}
+
+/**
+ * Run nesting optimization using WASM
+ *
+ * @param files - Array of DXF files with content
+ * @param config - Nesting configuration
+ * @returns Nesting result with SVG and placement data
+ */
+export async function runNesting(
+  files: DxfFileData[],
+  config: NestingConfig
+): Promise<NestingResult> {
+  // Ensure WASM is initialized
+  if (!wasmModule) {
+    await initWasm();
+  }
+
+  if (!wasmModule) {
+    throw new Error('WASM module not initialized');
+  }
+
+  console.log('🚀 Starting nesting with WASM...', {
+    fileCount: files.length,
+    config,
+  });
+
+  try {
+    // Step 1: Convert DXF files to sparrow JSON format
+    // For now, we'll use a simplified approach
+    // In the future, we can add DXF parsing in WASM too
+    const sparrowInput = convertToSparrowFormat(files, config);
+
+    // Step 2: Prepare config for WASM
+    const wasmConfig: Record<string, unknown> = {
+      time_limit: config.timeLimitSecs || 60,
+      seed: config.seed || null,
+      use_early_termination: config.useEarlyTermination !== false,
+      n_workers: 1, // WASM is single-threaded
+      mode: config.mode || 'quick',
+    };
+
+    // Add multi-bin config if provided
+    if (config.multiBin) {
+      wasmConfig.multi_bin = {
+        max_sheet_width: config.multiBin.maxSheetWidth,
+        max_sheet_height: config.multiBin.maxSheetHeight,
+      };
+    }
+
+    console.log('📦 Calling WASM nesting engine...');
+
+    // Step 3: Call WASM function
+    const resultJson = wasmModule.run_nesting_wasm(
+      JSON.stringify(sparrowInput),
+      JSON.stringify(wasmConfig)
+    );
+
+    const wasmResult: WasmNestingResult = JSON.parse(resultJson);
+
+    // Convert snake_case to camelCase
+    const result: NestingResult = {
+      svg: wasmResult.svg,
+      utilization: wasmResult.utilization,
+      stripWidth: wasmResult.strip_width,
+      stripHeight: wasmResult.strip_height,
+      placements: wasmResult.placements.map(p => ({
+        itemId: p.item_id,
+        x: p.x,
+        y: p.y,
+        rotation: p.rotation,
+      })),
+      computationTimeSecs: wasmResult.computation_time_secs,
+    };
+
+    // Map multi-bin result if present
+    if (wasmResult.multi_bin_result) {
+      const mbr = wasmResult.multi_bin_result;
+      result.multiBinResult = {
+        bins: mbr.bins.map(bin => ({
+          binIndex: bin.bin_index,
+          widthUsed: bin.width_used,
+          height: bin.height,
+          maxWidth: bin.max_width,
+          placedItems: bin.placed_items.map(bp => ({
+            itemId: bp.item_id,
+            x: bp.x,
+            y: bp.y,
+            rotation: bp.rotation,
+            originalStripX: bp.original_strip_x,
+          })),
+          utilization: bin.utilization,
+        })),
+        totalSheets: mbr.total_sheets,
+        overallUtilization: mbr.overall_utilization,
+        unplacedItemIds: mbr.unplaced_item_ids,
+      };
+    }
+
+    console.log('✅ Nesting completed:', {
+      utilization: result.utilization,
+      computationTime: result.computationTimeSecs,
+      svgLength: result.svg.length,
+    });
+
+    return result;
+  } catch (error) {
+    console.error('❌ Nesting failed:', error);
+    throw new Error(`Nesting failed: ${error}`);
+  }
+}
+
+/**
+ * Convert DXF files to sparrow ExtSPInstance format
+ *
+ * Uses the DXF parser to extract geometry from DXF content
+ */
+function convertToSparrowFormat(files: DxfFileData[], config: NestingConfig) {
+  // Import DXF parser
+  const { mergeDxfToSparrow } = require('@/lib/dxf/parser-fix');
+
+  // Parse all DXF files
+  const dxfData = files.map(file => ({
+    id: file.id,
+    content: file.content,
+    quantity: file.quantity
+  }));
+
+  // Merge all DXF files into single sparrow input
+  return mergeDxfToSparrow(dxfData, config.stripHeight);
+}
+
+/**
+ * Test if WASM is available and working
+ */
+export async function testWasm(): Promise<boolean> {
+  try {
+    await initWasm();
+    if (!wasmModule) {
+      return false;
+    }
+
+    // Test the greet function
+    const message = wasmModule.greet('World');
+    console.log('WASM test:', message);
+
+    return true;
+  } catch (error) {
+    console.error('WASM test failed:', error);
+    return false;
+  }
+}

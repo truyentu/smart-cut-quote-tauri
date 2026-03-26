@@ -6,14 +6,18 @@
 /**
  * Convert ARC entity to array of points
  * @param {Object} arc - DXF ARC entity with center, radius, startAngle, endAngle
+ *   NOTE: dxf-parser already converts angles from degrees to RADIANS internally.
+ *   So arc.startAngle and arc.endAngle are in RADIANS, not degrees.
  * @param {number} segments - Number of segments to discretize arc
  * @returns {Array<[number, number]>} Array of [x, y] points
  */
 export function arcToPoints(arc, segments = 16) {
   const points = [];
-  
-  const startAngle = arc.startAngle * Math.PI / 180;
-  const endAngle = arc.endAngle * Math.PI / 180;
+
+  // dxf-parser already converts DXF angles (degrees) to radians
+  // DO NOT convert again! Use raw values directly.
+  const startAngle = arc.startAngle;
+  const endAngle = arc.endAngle;
   
   // Handle angle wrap-around (e.g., 350° to 10°)
   let totalAngle = endAngle - startAngle;
@@ -51,6 +55,89 @@ export function circleToPoints(circle, segments = 32) {
   // Close the circle by adding first point at end
   points.push(points[0]);
   
+  return points;
+}
+
+/**
+ * Convert ELLIPSE entity to array of points using proper parametric equation
+ *
+ * DXF ELLIPSE entity stores:
+ * - center: {x, y} center point
+ * - majorAxisEndPoint: {x, y} OFFSET VECTOR from center to major axis endpoint
+ * - axisRatio: ratio of minor/major axis (0-1)
+ * - startAngle: parametric start angle (radians)
+ * - endAngle: parametric end angle (radians)
+ *
+ * Parametric equation:
+ *   x(t) = cx + a*cos(t)*cos(phi) - b*sin(t)*sin(phi)
+ *   y(t) = cy + a*cos(t)*sin(phi) + b*sin(t)*cos(phi)
+ *
+ * where a = major radius, b = minor radius, phi = rotation angle
+ *
+ * @param {Object} ellipse - DXF ELLIPSE entity
+ * @param {number} segments - Number of segments (default: 64 for smooth ellipse)
+ * @returns {Array<[number, number]>} Array of [x, y] points
+ */
+export function ellipseToPoints(ellipse, segments = 64) {
+  const points = [];
+
+  const cx = ellipse.center.x;
+  const cy = ellipse.center.y;
+
+  // Major axis endpoint is stored as offset vector from center
+  const mx = ellipse.majorAxisEndPoint?.x || 0;
+  const my = ellipse.majorAxisEndPoint?.y || 0;
+
+  // Major axis radius = length of the offset vector
+  const a = Math.sqrt(mx * mx + my * my);
+
+  if (a === 0) {
+    console.warn('  ELLIPSE: major axis length is 0, skipping');
+    return points;
+  }
+
+  // Minor axis radius = major * ratio
+  const ratio = ellipse.axisRatio || ellipse.minorAxisRatio || 1.0;
+  const b = a * ratio;
+
+  // Rotation angle of major axis (from offset vector)
+  const phi = Math.atan2(my, mx);
+
+  // Parametric angles (DXF stores in radians)
+  const startAngle = ellipse.startAngle || 0;
+  let endAngle = ellipse.endAngle || (2 * Math.PI);
+
+  // Handle full ellipse (start=0, end=2PI)
+  let totalAngle = endAngle - startAngle;
+  if (totalAngle <= 0) totalAngle += 2 * Math.PI;
+
+  const isFull = Math.abs(totalAngle - 2 * Math.PI) < 0.001;
+  const numSegments = isFull ? segments : Math.max(segments, Math.ceil(segments * totalAngle / (2 * Math.PI)));
+
+  const cosPhi = Math.cos(phi);
+  const sinPhi = Math.sin(phi);
+
+  for (let i = 0; i <= numSegments; i++) {
+    // For full ellipse, don't go past 2PI to avoid duplicate closing point
+    if (isFull && i === numSegments) break;
+
+    const t = startAngle + (totalAngle * i) / numSegments;
+    const cosT = Math.cos(t);
+    const sinT = Math.sin(t);
+
+    const x = cx + a * cosT * cosPhi - b * sinT * sinPhi;
+    const y = cy + a * cosT * sinPhi + b * sinT * cosPhi;
+
+    points.push([x, y]);
+  }
+
+  // Close if full ellipse
+  if (isFull && points.length > 0) {
+    points.push(points[0]);
+  }
+
+  console.log(`  ELLIPSE: center=(${cx.toFixed(2)}, ${cy.toFixed(2)}), a=${a.toFixed(2)}, b=${b.toFixed(2)}, rotation=${(phi * 180 / Math.PI).toFixed(1)}°, ratio=${ratio.toFixed(4)}, ${points.length} points`);
+
   return points;
 }
 

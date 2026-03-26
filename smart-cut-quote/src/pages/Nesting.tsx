@@ -32,9 +32,10 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { useQuoteStore } from '../stores/quoteStore';
-import { runNestingWorkflow } from '../services/nestingService';
+import { runNestingWorkflowWithBatching } from '../services/nestingService';
 import { getNestingSettings, saveNestingSettings } from '../services/database';
 import SvgViewer from '../components/Viewer/SvgViewer';
+import BatchThumbnailCard from '../components/Nesting/BatchThumbnailCard';
 import { useI18n } from '../i18n';
 import SaveIcon from '@mui/icons-material/Save';
 import {
@@ -55,6 +56,8 @@ export default function Nesting() {
   const setNestingResult = useQuoteStore((state) => state.setNestingResult);
   const materialCostsByType = useQuoteStore((state) => state.materialCostsByType);
   const setMaterialCostsByType = useQuoteStore((state) => state.setMaterialCostsByType);
+  const batchedNestingResults = useQuoteStore((state) => state.batchedNestingResults);
+  const setBatchedNestingResults = useQuoteStore((state) => state.setBatchedNestingResults);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +71,7 @@ export default function Nesting() {
   const [applying, setApplying] = useState(false);
   const [applySuccess, setApplySuccess] = useState(false);
   const [materials, setMaterials] = useState<MaterialStock[]>([]);
+  const [selectedBatchIndex, setSelectedBatchIndex] = useState<number>(0);
 
   // Load nesting settings from database on mount
   useEffect(() => {
@@ -118,11 +122,10 @@ export default function Nesting() {
 
     setLoading(true);
     setError(null);
-    // Clear old result when starting new nesting
     setNestingResult(null, null);
 
     try {
-      const result = await runNestingWorkflow(
+      const batchedResult = await runNestingWorkflowWithBatching(
         files,
         stripHeight,
         partSpacing,
@@ -131,22 +134,38 @@ export default function Nesting() {
         enableMultiBin ? sheetWidth : undefined
       );
 
-      if (result.success && result.data && result.svgUrl) {
-        // Save result to store (both result and svgUrl)
-        setNestingResult(result.data, result.svgUrl);
+      // Save all batches to store
+      setBatchedNestingResults(batchedResult.batches);
+
+      // Find first successful batch and display it
+      const firstSuccess = batchedResult.batches.find(
+        (b) => b.nestingResult.success && b.nestingResult.data
+      );
+
+      if (firstSuccess && firstSuccess.nestingResult.data) {
+        setNestingResult(firstSuccess.nestingResult.data, firstSuccess.nestingResult.svgUrl || null);
+        setSelectedBatchIndex(batchedResult.batches.indexOf(firstSuccess));
         setError(null);
       } else {
-        setError(result.error || 'Nesting failed with unknown error');
+        setError('All batches failed to nest');
       }
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred');
+
+      // Report partial failures
+      const failed = batchedResult.batches.filter((b) => !b.nestingResult.success);
+      if (failed.length > 0 && firstSuccess) {
+        console.warn(`${failed.length} batch(es) failed:`, failed.map((b) => b.batchKey));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nesting failed');
     } finally {
       setLoading(false);
     }
   };
 
   const handleApplyToQuote = async () => {
-    if (!nestingResult) return;
+    if (!batchedNestingResults || batchedNestingResults.length === 0) {
+      if (!nestingResult) return;
+    }
 
     setApplying(true);
     try {
@@ -154,43 +173,43 @@ export default function Nesting() {
       const materialMarkupMultiplier = 1 + (settings.default_material_markup || 0) / 100;
       const updatedMaterialCosts: typeof materialCostsByType = [];
 
-      // Group files by material+thickness (same logic as Library batching)
-      const materialGroups = new Map<string, { materialGroup: string; thickness: number; files: typeof files }>();
-      for (const file of files) {
-        const matGroup = file.materialGroup || file.material?.name || 'Unknown';
-        const matThickness = file.materialThickness || file.material?.thickness || 0;
-        const key = `${matGroup}-${matThickness}mm`;
-        if (!materialGroups.has(key)) {
-          materialGroups.set(key, { materialGroup: matGroup, thickness: matThickness, files: [] });
-        }
-        materialGroups.get(key)!.files.push(file);
-      }
+      const batches = batchedNestingResults || [];
 
-      // For each material group, calculate cost using current nestingResult dimensions
-      for (const [, group] of materialGroups) {
+      for (const batch of batches) {
+        if (!batch.nestingResult.success || !batch.nestingResult.data) continue;
+
+        const data = batch.nestingResult.data;
+
+        // Find material from DB using batch's material info
         const batchMaterial = materials.find(
-          (m) => m.name === group.materialGroup && m.thickness === group.thickness
+          (m) =>
+            m.name === batch.materialGroup &&
+            m.grade === batch.materialGrade &&
+            m.thickness === batch.materialThickness
         );
-        if (!batchMaterial) continue;
+        if (!batchMaterial) {
+          console.warn(`Material not found for batch: ${batch.batchKey}`);
+          continue;
+        }
 
-        const stripArea = (nestingResult.stripWidth * nestingResult.stripHeight) / 1_000_000;
+        const stripArea = (data.stripWidth * data.stripHeight) / 1_000_000;
         const materialCost = calculateMaterialCost(
-          nestingResult.stripWidth,
-          nestingResult.stripHeight,
+          data.stripWidth,
+          data.stripHeight,
           batchMaterial,
           1
         );
         const totalCost = materialCost * materialMarkupMultiplier;
 
         updatedMaterialCosts.push({
-          materialGroup: group.materialGroup,
-          grade: batchMaterial.grade,
-          thickness: group.thickness,
+          materialGroup: batch.materialGroup,
+          grade: batch.materialGrade,
+          thickness: batch.materialThickness,
           area: Math.round(stripArea * 100) / 100,
           costPerM2: Math.round((totalCost / stripArea) * 100) / 100,
           totalCost: Math.round(totalCost * 100) / 100,
-          stripWidth: nestingResult.stripWidth,
-          stripHeight: nestingResult.stripHeight,
+          stripWidth: data.stripWidth,
+          stripHeight: data.stripHeight,
         });
       }
 
@@ -211,6 +230,14 @@ export default function Nesting() {
 
   const handleBack = () => {
     navigate('/config');
+  };
+
+  const handleBatchSelect = (index: number) => {
+    setSelectedBatchIndex(index);
+    const batch = batchedNestingResults?.[index];
+    if (batch?.nestingResult.success && batch.nestingResult.data) {
+      setNestingResult(batch.nestingResult.data, batch.nestingResult.svgUrl || null);
+    }
   };
 
   if (files.length === 0) {
@@ -378,6 +405,11 @@ export default function Nesting() {
           <Divider />
 
           <Typography variant="h6">Files to Nest ({files.length})</Typography>
+          {batchedNestingResults && batchedNestingResults.length > 1 && (
+            <Typography variant="caption" color="text.secondary">
+              {batchedNestingResults.length} {t.nesting.batches}
+            </Typography>
+          )}
           <Box sx={{ flexGrow: 1, overflow: 'auto' }}>
             <List dense>
               {files.map((file) => (
@@ -393,32 +425,66 @@ export default function Nesting() {
         </Paper>
 
         {/* Right: SVG Viewer + Multi-Bin Results */}
-        <Paper sx={{ flex: 1, p: 2, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
+        <Paper sx={{ flex: 1, p: 2, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
             <Typography variant="h6">
-              Nesting Result
+              {t.nesting.title}
             </Typography>
-            {nestingResult && (
-              <Box sx={{ display: 'flex', gap: 1 }}>
-                <Chip
-                  label={`${(nestingResult.utilization * 100).toFixed(1)}% ${t.nesting.utilization}`}
-                  color="primary"
-                  size="small"
-                />
-                <Chip
-                  label={`${nestingResult.itemsPlaced} ${t.nesting.placedItems}`}
-                  size="small"
-                />
-                {nestingResult.multiBinResult && (
-                  <Chip
-                    label={`${nestingResult.multiBinResult.totalSheets} ${t.nesting.sheets}`}
-                    color="secondary"
-                    size="small"
-                  />
-                )}
-              </Box>
+            {batchedNestingResults && batchedNestingResults.length > 0 && (
+              <Chip label={`${batchedNestingResults.length} ${t.nesting.batches}`} size="small" color="primary" variant="outlined" />
             )}
           </Box>
+
+          {/* Batch Thumbnail Cards — Horizontal Scroll */}
+          {batchedNestingResults && batchedNestingResults.length > 0 && (
+            <Box
+              sx={{
+                display: 'flex',
+                gap: 1.5,
+                overflowX: 'auto',
+                pb: 1,
+                mb: 1,
+                borderBottom: '1px solid #e0e0e0',
+                minHeight: 200,
+                alignItems: 'flex-start',
+                '&::-webkit-scrollbar': { height: 6 },
+                '&::-webkit-scrollbar-thumb': { bgcolor: '#ccc', borderRadius: 3 },
+              }}
+            >
+              {batchedNestingResults.map((batch, index) => (
+                <BatchThumbnailCard
+                  key={batch.batchKey}
+                  batchKey={batch.batchKey}
+                  materialGroup={batch.materialGroup}
+                  materialGrade={batch.materialGrade}
+                  materialThickness={batch.materialThickness}
+                  filesCount={batch.files.length}
+                  utilization={batch.nestingResult.data?.utilization ?? null}
+                  itemsPlaced={batch.nestingResult.data?.itemsPlaced ?? null}
+                  svgUrl={batch.nestingResult.svgUrl || null}
+                  isSelected={selectedBatchIndex === index}
+                  isSuccess={batch.nestingResult.success}
+                  onClick={() => handleBatchSelect(index)}
+                />
+              ))}
+            </Box>
+          )}
+
+          {/* Selected batch info chips */}
+          {nestingResult && (
+            <Box sx={{ display: 'flex', gap: 1, mb: 1, flexWrap: 'wrap' }}>
+              <Chip label={`${t.nesting.utilization}: ${(nestingResult.utilization * 100).toFixed(1)}%`} color="primary" size="small" />
+              <Chip label={`${t.nesting.placedItems}: ${nestingResult.itemsPlaced}`} size="small" variant="outlined" />
+              <Chip label={`${nestingResult.stripWidth.toFixed(0)} × ${nestingResult.stripHeight.toFixed(0)} mm`} size="small" variant="outlined" />
+              {batchedNestingResults && batchedNestingResults[selectedBatchIndex] && (
+                <Chip
+                  label={`${batchedNestingResults[selectedBatchIndex].materialGroup} ${batchedNestingResults[selectedBatchIndex].materialGrade} ${batchedNestingResults[selectedBatchIndex].materialThickness}mm`}
+                  size="small"
+                  color="secondary"
+                />
+              )}
+            </Box>
+          )}
 
           {/* Multi-Bin Tabs */}
           {nestingResult?.multiBinResult && nestingResult.multiBinResult.bins.length > 1 && (
@@ -440,7 +506,7 @@ export default function Nesting() {
             </Tabs>
           )}
 
-          <Box sx={{ flexGrow: 1 }}>
+          <Box sx={{ flexGrow: 1, minHeight: 300, position: 'relative' }}>
             <SvgViewer svgPath={nestingSvgUrl || ''} />
           </Box>
 

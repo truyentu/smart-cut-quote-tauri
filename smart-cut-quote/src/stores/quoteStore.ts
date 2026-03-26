@@ -4,7 +4,7 @@
  */
 
 import { create } from 'zustand';
-import { DxfFile, NestingResult, Client, QuoteSummary } from '../types/quote';
+import { DxfFile, NestingResult, Client, QuoteSummary, MaterialCostByType } from '../types/quote';
 import {
   saveQuote,
   updateSavedQuote,
@@ -13,7 +13,13 @@ import {
   deleteSavedQuote,
   SavedQuote,
 } from '../services/quoteService';
+import { updateQuoteStatus as updateQuoteStatusInDb } from '../services/database/quoteRepository';
 import { BatchedNestingResult, createSvgBlobUrl } from '../services/nestingService';
+import {
+  analyzeDxfForParts,
+  createDxfFilesFromParts,
+  type DxfAnalysisResult,
+} from '../services/dxfPartSplitterService';
 
 interface QuoteState {
   // State
@@ -26,6 +32,15 @@ interface QuoteState {
 
   // Batched nesting results from Part Library
   batchedNestingResults: BatchedNestingResult[] | null;
+
+  // Material costs grouped by material type
+  materialCostsByType: MaterialCostByType[];
+
+  // DXF analysis results for multi-part files (persisted across page navigation)
+  dxfAnalysisResults: Map<string, DxfAnalysisResult>;
+
+  // Split Preview UI state (persisted across page navigation)
+  showSplitPreview: boolean;
 
   // Current quote info
   currentQuoteId: string | null;
@@ -43,6 +58,9 @@ interface QuoteState {
   updateFile: (fileId: string, updates: Partial<DxfFile>) => void;
   setNestingResult: (result: NestingResult | null, svgUrl?: string | null) => void;
   setBatchedNestingResults: (batches: BatchedNestingResult[]) => void;
+  setMaterialCostsByType: (costs: MaterialCostByType[]) => void;
+  addDxfAnalysisResults: (results: Map<string, DxfAnalysisResult>) => void;
+  setShowSplitPreview: (show: boolean) => void;
   setSummary: (summary: QuoteSummary) => void;
   resetQuote: () => void;
 
@@ -60,6 +78,9 @@ interface QuoteState {
   loadQuoteForEditing: (quoteId: string) => Promise<void>;
   loadAllSavedQuotes: () => Promise<void>;
   deleteQuoteById: (quoteId: string) => Promise<void>;
+
+  // Re-parse multi-part DXF after editing
+  reparseMultiPartDxf: (originalFilePath: string) => Promise<void>;
 }
 
 const initialState = {
@@ -70,6 +91,9 @@ const initialState = {
   nestingSvgUrl: null,
   summary: null,
   batchedNestingResults: null,
+  materialCostsByType: [],
+  dxfAnalysisResults: new Map<string, DxfAnalysisResult>(),
+  showSplitPreview: false,
   currentQuoteId: null,
   currentQuoteNumber: null,
   savedQuotes: [],
@@ -103,6 +127,20 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
 
   setBatchedNestingResults: (batches: BatchedNestingResult[]) =>
     set({ batchedNestingResults: batches }),
+
+  setMaterialCostsByType: (costs: MaterialCostByType[]) =>
+    set({ materialCostsByType: costs }),
+
+  addDxfAnalysisResults: (results: Map<string, DxfAnalysisResult>) =>
+    set((state) => {
+      const newMap = new Map(state.dxfAnalysisResults);
+      for (const [path, analysis] of results) {
+        newMap.set(path, analysis);
+      }
+      return { dxfAnalysisResults: newMap };
+    }),
+
+  setShowSplitPreview: (show: boolean) => set({ showSplitPreview: show }),
 
   setSummary: (summary: QuoteSummary) => set({ summary }),
 
@@ -150,10 +188,18 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
 
   // Update quote status (for Accept/Reject actions from Dashboard)
   updateQuoteStatus: async (quoteId: string, status: SavedQuote['status']) => {
-    await updateSavedQuote(quoteId, { status });
+    console.log(`🔄 Updating quote ${quoteId} status to ${status}`);
+
+    // Use repository's updateQuoteStatus which handles auto-task creation/deletion
+    await updateQuoteStatusInDb(quoteId, status);
+
+    console.log(`✅ Quote ${quoteId} status updated to ${status}`);
 
     // Refresh saved quotes list
     await get().loadAllSavedQuotes();
+
+    // Dispatch custom event to notify TaskList to refresh
+    window.dispatchEvent(new CustomEvent('quote-status-changed', { detail: { quoteId, status } }));
   },
 
   // Load quote from database
@@ -194,6 +240,7 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
       nestingResult: quote.nestingResult || null,
       nestingSvgUrl: nestingSvgUrl,
       summary: quote.summary || null,
+      materialCostsByType: quote.summary?.materialCostsByType || [],
     });
   },
 
@@ -235,6 +282,7 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
       nestingResult: quote.nestingResult || null,
       nestingSvgUrl: nestingSvgUrl,
       summary: quote.summary || null,
+      materialCostsByType: quote.summary?.materialCostsByType || [],
       // Start at stage 1 (Client Selection) to allow changing client
       currentStage: 1,
     });
@@ -266,5 +314,129 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
 
     // Refresh saved quotes list
     await get().loadAllSavedQuotes();
+  },
+
+  // Re-parse multi-part DXF after editing
+  reparseMultiPartDxf: async (originalFilePath: string) => {
+    const { files, dxfAnalysisResults } = get();
+
+    console.log(`🔄 Re-parsing multi-part DXF: ${originalFilePath}`);
+    console.log('📋 Current files in store:', files.map(f => ({
+      id: f.id,
+      name: f.name,
+      originalFilePath: f.originalFilePath,
+      path: f.path,
+      partIndex: f.partIndex,
+      exteriorLength: f.partPolygon?.exterior?.length,
+    })));
+
+    try {
+      // Re-analyze the DXF file
+      console.log('📖 Calling analyzeDxfForParts...');
+      const newAnalysis = await analyzeDxfForParts(originalFilePath);
+      console.log('📊 New analysis result:', {
+        partCount: newAnalysis.partCount,
+        isMultiPart: newAnalysis.isMultiPart,
+        parts: newAnalysis.parts.map(p => ({
+          partIndex: p.partIndex,
+          detectionId: p.detectionId,
+          exteriorPolygonLength: p.exteriorPolygon?.length,
+          boundingBox: p.boundingBox,
+        })),
+      });
+
+      // Find existing files from this original file
+      const existingPartsFromFile = files.filter(
+        (f) => f.originalFilePath === originalFilePath || f.path === originalFilePath
+      );
+
+      console.log('🔍 Existing parts from file:', existingPartsFromFile.map(f => ({
+        id: f.id,
+        partIndex: f.partIndex,
+        exteriorLength: f.partPolygon?.exterior?.length,
+      })));
+
+      if (existingPartsFromFile.length === 0) {
+        console.warn('No existing parts found for this file path');
+        return;
+      }
+
+      // Get base ID from first existing part
+      const baseId = existingPartsFromFile[0].parentFileId ||
+        existingPartsFromFile[0].id.replace(/-part\d+$/, '');
+
+      // Create new DxfFile entries from the new analysis
+      console.log('🏭 Creating new DxfFile entries from analysis...');
+      const newPartFiles = createDxfFilesFromParts(newAnalysis, baseId);
+      console.log('📦 New part files created:', newPartFiles.map(f => ({
+        id: f.id,
+        partIndex: f.partIndex,
+        detectionId: f.detectionId,
+        exteriorLength: f.partPolygon?.exterior?.length,
+        boundingBox: f.partPolygon?.boundingBox,
+        // Log first 3 points of exterior to verify polygon shape
+        exteriorPreview: f.partPolygon?.exterior?.slice(0, 3),
+      })));
+
+      // Preserve user settings from old parts where possible
+      // Match by partIndex (which is now stable array index)
+      const preservedPartFiles = newPartFiles.map((newPart) => {
+        const oldPart = existingPartsFromFile.find((p) => p.partIndex === newPart.partIndex);
+        if (oldPart) {
+          console.log(`🔄 Preserving settings for partIndex ${newPart.partIndex}:`, {
+            oldExteriorLength: oldPart.partPolygon?.exterior?.length,
+            newExteriorLength: newPart.partPolygon?.exterior?.length,
+          });
+          // Preserve user-configured fields and increment editVersion
+          return {
+            ...newPart,
+            quantity: oldPart.quantity,
+            material: oldPart.material,
+            machine: oldPart.machine,
+            operations: oldPart.operations,
+            materialGroup: oldPart.materialGroup,
+            materialGrade: oldPart.materialGrade,
+            materialThickness: oldPart.materialThickness,
+            priceMarkup: oldPart.priceMarkup,
+            selected: oldPart.selected,
+            editVersion: (oldPart.editVersion || 0) + 1, // Increment to force thumbnail re-render
+          };
+        }
+        return {
+          ...newPart,
+          editVersion: 1, // New part starts at version 1
+        };
+      });
+
+      // Remove old parts and add new parts
+      const otherFiles = files.filter(
+        (f) => f.originalFilePath !== originalFilePath && f.path !== originalFilePath
+      );
+
+      // Update analysis results
+      const newAnalysisResults = new Map(dxfAnalysisResults);
+      newAnalysisResults.set(originalFilePath, newAnalysis);
+
+      set({
+        files: [...otherFiles, ...preservedPartFiles],
+        dxfAnalysisResults: newAnalysisResults,
+      });
+
+      console.log(`✅ Re-parsed: ${newAnalysis.partCount} parts detected (was ${existingPartsFromFile.length})`);
+
+      // Debug: Log partPolygon data for verification
+      console.log('📊 Updated files partPolygon data:', preservedPartFiles.map(f => ({
+        id: f.id,
+        partIndex: f.partIndex,
+        detectionId: f.detectionId,
+        hasPartPolygon: !!f.partPolygon,
+        exteriorLength: f.partPolygon?.exterior?.length || 0,
+        holesCount: f.partPolygon?.holes?.length || 0,
+        boundingBox: f.partPolygon?.boundingBox,
+      })));
+    } catch (error) {
+      console.error('Failed to re-parse multi-part DXF:', error);
+      throw error;
+    }
   },
 }));

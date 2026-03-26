@@ -240,6 +240,9 @@ const vi: Translations = {
     computationTime: 'Thời gian tính',
     sheets: 'Tấm',
     overallUtilization: 'Hiệu suất tổng',
+    batches: 'Lô vật liệu',
+    batchOf: 'Lô',
+    selectBatch: 'Chọn lô để xem',
   },
   summary: {
     title: 'Tổng kết báo giá',
@@ -259,6 +262,9 @@ const vi: Translations = {
     exportPdf: 'Xuất PDF',
     editCostBreakdown: 'Sửa chi tiết giá',
     profitMargin: 'Biên lợi nhuận',
+    showFabricationInQuote: 'Hiển thị chi phí gia công chi tiết',
+    combinedPrice: 'Tổng giá',
+    unitPrice: 'Đơn giá',
   },
   editCost: {
     title: 'Sửa chi tiết giá thành',
@@ -396,6 +402,8 @@ const vi: Translations = {
     defaultMaterialMarkup: 'Markup vật liệu mặc định (%)',
     defaultTaxRate: 'Thuế suất mặc định (%)',
     saveSettings: 'Lưu cài đặt',
+    defaultHourlyRate: 'Giá giờ máy mặc định',
+    defaultHourlyRateHelper: 'Dùng khi chưa chọn máy (VNĐ/giờ)',
     // Company tab
     companyInformation: 'Thông tin công ty',
     companyInfoPdfNote: 'Thông tin này sẽ hiển thị trên báo giá PDF',

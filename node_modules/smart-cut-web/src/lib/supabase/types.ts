@@ -1,0 +1,235 @@
+// Database types generated from Supabase schema
+// TODO: Generate these automatically with Supabase CLI
+
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export interface Database {
+  public: {
+    Tables: {
+      workshops: {
+        Row: {
+          id: string
+          subdomain: string
+          name: string
+          logo_url: string | null
+          settings: Json
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          subdomain: string
+          name: string
+          logo_url?: string | null
+          settings?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          subdomain?: string
+          name?: string
+          logo_url?: string | null
+          settings?: Json
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      web_orders: {
+        Row: {
+          id: string
+          workshop_id: string
+          order_number: string
+          customer_name: string
+          customer_phone: string
+          customer_notes: string | null
+          referral_code: string | null
+          referred_by_phone: string | null
+          discount_applied: number
+          files: Json
+          nesting_result: Json | null
+          pricing: Json
+          status: string
+          synced_to_desktop: boolean
+          created_at: string
+          reviewed_at: string | null
+          approved_at: string | null
+          rejected_at: string | null
+          rejection_reason: string | null
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          order_number: string
+          customer_name: string
+          customer_phone: string
+          customer_notes?: string | null
+          referral_code?: string | null
+          referred_by_phone?: string | null
+          discount_applied?: number
+          files: Json
+          nesting_result?: Json | null
+          pricing: Json
+          status?: string
+          synced_to_desktop?: boolean
+          created_at?: string
+          reviewed_at?: string | null
+          approved_at?: string | null
+          rejected_at?: string | null
+          rejection_reason?: string | null
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          order_number?: string
+          customer_name?: string
+          customer_phone?: string
+          customer_notes?: string | null
+          referral_code?: string | null
+          referred_by_phone?: string | null
+          discount_applied?: number
+          files?: Json
+          nesting_result?: Json | null
+          pricing?: Json
+          status?: string
+          synced_to_desktop?: boolean
+          created_at?: string
+          reviewed_at?: string | null
+          approved_at?: string | null
+          rejected_at?: string | null
+          rejection_reason?: string | null
+        }
+      }
+      referral_codes: {
+        Row: {
+          id: string
+          workshop_id: string
+          code: string
+          customer_phone: string
+          customer_name: string | null
+          total_uses: number
+          total_discount_given: number
+          created_at: string
+          last_used_at: string | null
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          code: string
+          customer_phone: string
+          customer_name?: string | null
+          total_uses?: number
+          total_discount_given?: number
+          created_at?: string
+          last_used_at?: string | null
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          code?: string
+          customer_phone?: string
+          customer_name?: string | null
+          total_uses?: number
+          total_discount_given?: number
+          created_at?: string
+          last_used_at?: string | null
+        }
+      }
+      sync_logs: {
+        Row: {
+          id: string
+          workshop_id: string
+          desktop_device_id: string
+          last_sync_at: string
+          orders_synced: number
+          app_version: string | null
+          os_info: string | null
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          desktop_device_id: string
+          last_sync_at?: string
+          orders_synced?: number
+          app_version?: string | null
+          os_info?: string | null
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          desktop_device_id?: string
+          last_sync_at?: string
+          orders_synced?: number
+          app_version?: string | null
+          os_info?: string | null
+        }
+      }
+    }
+    Views: {
+      v_pending_orders_for_sync: {
+        Row: {
+          id: string
+          workshop_id: string
+          order_number: string
+          customer_name: string
+          customer_phone: string
+          created_at: string
+          status: string
+          total_amount: number
+        }
+      }
+      v_top_referrers: {
+        Row: {
+          workshop_id: string
+          customer_name: string | null
+          customer_phone: string
+          code: string
+          total_uses: number
+          total_discount_given: number
+          created_at: string
+        }
+      }
+      v_workshop_stats: {
+        Row: {
+          workshop_id: string
+          workshop_name: string
+          subdomain: string
+          total_orders: number
+          pending_orders: number
+          approved_orders: number
+          total_revenue: number
+          total_referral_codes: number
+          total_referral_uses: number
+        }
+      }
+    }
+    Functions: {
+      generate_order_number: {
+        Args: { p_workshop_id: string }
+        Returns: string
+      }
+      generate_referral_code: {
+        Args: { p_workshop_id: string; p_customer_name: string }
+        Returns: string
+      }
+      validate_referral_code: {
+        Args: { p_workshop_id: string; p_code: string }
+        Returns: {
+          is_valid: boolean
+          discount_percentage: number
+          customer_name: string
+        }[]
+      }
+      update_referral_usage: {
+        Args: { p_code: string; p_discount_amount: number }
+        Returns: void
+      }
+    }
+  }
+}

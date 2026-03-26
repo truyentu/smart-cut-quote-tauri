@@ -25,6 +25,7 @@ interface NestingWorkflowResult {
 interface BatchInfo {
   batchKey: string;
   materialGroup: string;
+  materialGrade: string;
   materialThickness: number;
   files: DxfFile[];
 }
@@ -32,6 +33,7 @@ interface BatchInfo {
 interface BatchedNestingResult {
   batchKey: string;
   materialGroup: string;
+  materialGrade: string;
   materialThickness: number;
   files: DxfFile[];
   nestingResult: NestingWorkflowResult;
@@ -373,7 +375,9 @@ export async function runNestingWorkflowWithBatching(
   files: DxfFile[],
   stripHeight: number = 6000,
   partSpacing: number = 5,
-  timeLimit: number = 60
+  timeLimit: number = 60,
+  mode: 'quick' | 'production' = 'quick',
+  sheetWidth?: number
 ): Promise<BatchedNestingWorkflowResult> {
   try {
     console.log('Starting batched nesting workflow for ' + files.length + ' files...');
@@ -383,13 +387,15 @@ export async function runNestingWorkflowWithBatching(
 
     files.forEach((file) => {
       const materialGroup = file.materialGroup || file.material?.name || 'Unknown';
+      const materialGrade = file.materialGrade || file.material?.grade || 'Default';
       const materialThickness = file.materialThickness || file.material?.thickness || 0;
-      const batchKey = materialGroup + '-' + materialThickness + 'mm';
+      const batchKey = materialGroup + '-' + materialGrade + '-' + materialThickness + 'mm';
 
       if (!batches.has(batchKey)) {
         batches.set(batchKey, {
           batchKey,
           materialGroup,
+          materialGrade,
           materialThickness,
           files: [],
         });
@@ -398,7 +404,7 @@ export async function runNestingWorkflowWithBatching(
       batches.get(batchKey)!.files.push(file);
     });
 
-    console.log('Created ' + batches.size + ' batches based on Material + Thickness');
+    console.log('Created ' + batches.size + ' batches based on Material + Grade + Thickness');
 
     // Step 2: Process each batch separately
     const batchResults: BatchedNestingResult[] = [];
@@ -412,7 +418,9 @@ export async function runNestingWorkflowWithBatching(
         batchInfo.files,
         stripHeight,
         partSpacing,
-        timeLimit
+        timeLimit,
+        mode,
+        sheetWidth
       );
 
       if (nestingResult.success) {
@@ -426,6 +434,7 @@ export async function runNestingWorkflowWithBatching(
       batchResults.push({
         batchKey,
         materialGroup: batchInfo.materialGroup,
+        materialGrade: batchInfo.materialGrade,
         materialThickness: batchInfo.materialThickness,
         files: batchInfo.files,
         nestingResult,

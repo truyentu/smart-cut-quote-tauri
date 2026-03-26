@@ -16,10 +16,20 @@ import {
   RadioGroup,
   FormControlLabel,
   Radio,
+  IconButton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
 } from '@mui/material';
 import SaveIcon from '@mui/icons-material/Save';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
 
 import { getAppSettings, updateAppSettings, AppSettings } from '../../services/database';
+import { getVolumeDiscountTiers, saveVolumeDiscountTiers } from '../../services/database/settingsRepository';
+import type { DiscountTier } from '../../services/calculationHelpers';
 import { useI18n } from '../../i18n';
 
 export default function PricingTab() {
@@ -29,13 +39,18 @@ export default function PricingTab() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [discountTiers, setDiscountTiers] = useState<DiscountTier[]>([]);
 
   useEffect(() => {
     const loadSettings = async () => {
       try {
         setLoading(true);
-        const data = await getAppSettings();
+        const [data, tiers] = await Promise.all([
+          getAppSettings(),
+          getVolumeDiscountTiers(),
+        ]);
         setSettings(data);
+        setDiscountTiers(tiers);
       } catch (err: any) {
         setError(err.message || t.settings.failedToLoad);
       } finally {
@@ -52,6 +67,7 @@ export default function PricingTab() {
     try {
       setSaving(true);
       await updateAppSettings(settings);
+      await saveVolumeDiscountTiers(discountTiers);
       setSuccess('Settings saved successfully');
     } catch (err: any) {
       setError(err.message || 'Failed to save settings');
@@ -135,6 +151,15 @@ export default function PricingTab() {
               type="number"
               value={settings.default_validity_days}
               onChange={handleChange('default_validity_days')}
+            />
+            <TextField
+              label={t.settings.defaultHourlyRate}
+              helperText={t.settings.defaultHourlyRateHelper}
+              type="number"
+              value={settings.default_hourly_rate}
+              onChange={handleChange('default_hourly_rate')}
+              fullWidth
+              size="small"
             />
           </Box>
         </Paper>
@@ -228,6 +253,80 @@ export default function PricingTab() {
               onChange={handleChange('currency_code')}
             />
           </Box>
+        </Paper>
+
+        {/* Volume Discount Tiers */}
+        <Paper sx={{ p: 2 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+            <Typography variant="subtitle1" fontWeight="bold">
+              {t.supplementary?.volumeDiscountTiers || 'Volume Discount Tiers'}
+            </Typography>
+            <IconButton
+              size="small"
+              color="primary"
+              onClick={() => setDiscountTiers([...discountTiers, { minQty: 10, discountPercent: 5 }])}
+            >
+              <AddIcon />
+            </IconButton>
+          </Box>
+          {discountTiers.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              No discount tiers configured. Click + to add one.
+            </Typography>
+          ) : (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t.supplementary?.minQty || 'Min Qty'}</TableCell>
+                  <TableCell>{t.supplementary?.discountPercent || 'Discount %'}</TableCell>
+                  <TableCell width={48}></TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {discountTiers.map((tier, idx) => (
+                  <TableRow key={idx}>
+                    <TableCell>
+                      <TextField
+                        type="number"
+                        size="small"
+                        value={tier.minQty}
+                        onChange={(e) => {
+                          const updated = [...discountTiers];
+                          updated[idx] = { ...tier, minQty: parseInt(e.target.value) || 0 };
+                          setDiscountTiers(updated);
+                        }}
+                        inputProps={{ min: 1 }}
+                        sx={{ width: 100 }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <TextField
+                        type="number"
+                        size="small"
+                        value={tier.discountPercent}
+                        onChange={(e) => {
+                          const updated = [...discountTiers];
+                          updated[idx] = { ...tier, discountPercent: parseFloat(e.target.value) || 0 };
+                          setDiscountTiers(updated);
+                        }}
+                        inputProps={{ min: 0, max: 100, step: 0.5 }}
+                        sx={{ width: 100 }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <IconButton
+                        size="small"
+                        color="error"
+                        onClick={() => setDiscountTiers(discountTiers.filter((_, i) => i !== idx))}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </Paper>
 
         {/* Save Button */}

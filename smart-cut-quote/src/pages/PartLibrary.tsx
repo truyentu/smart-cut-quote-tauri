@@ -226,13 +226,25 @@ export default function PartLibrary() {
             // Find machine from database
             const machine = machines.find((m) => m.id === file.machine || m.name === file.machine);
 
-            if (material && machine && batch.nestingResult.data) {
+            if (material && batch.nestingResult.data) {
               // ✅ NEW APPROACH: Calculate FABRICATION cost only (NO material)
 
               // Calculate cutting cost
               const cutLength = file.metadata?.cutLength || 0;
-              // Calculate price per meter from cutting speed and hourly rate
-              const cutPricePerMeter = (machine.hourly_rate / material.cutting_speed) / 60; // VNĐ/meter
+              // Determine cut price per meter with fallback cascade:
+              // 1. Machine hourly rate / cutting speed
+              // 2. Material's cut_price_per_meter (from DB)
+              // 3. Default hourly rate / cutting speed
+              let cutPricePerMeter: number;
+              if (machine && material.cutting_speed > 0) {
+                cutPricePerMeter = (machine.hourly_rate / material.cutting_speed) / 60;
+              } else if (material.cut_price_per_meter > 0) {
+                cutPricePerMeter = material.cut_price_per_meter;
+              } else if (material.cutting_speed > 0) {
+                cutPricePerMeter = (settings.default_hourly_rate / material.cutting_speed) / 60;
+              } else {
+                cutPricePerMeter = 0;
+              }
               const cuttingCost = calculateCuttingCost(
                 cutLength,
                 cutPricePerMeter,
@@ -249,12 +261,13 @@ export default function PartLibrary() {
 
               // Calculate operations cost
               const fileOperations = file.operations || [];
+              const hourlyRate = machine?.hourly_rate || settings.default_hourly_rate;
               const operationsCost = calculateOperationsCost(fileOperations, operations, {
                 quantity: file.quantity,
                 area: file.metadata?.area,
                 length: cutLength / 1000,
                 count: pierceCount,
-                hourlyRate: machine.hourly_rate,
+                hourlyRate: hourlyRate,
               });
 
               // Fabrication subtotal (NO material cost)
@@ -289,12 +302,12 @@ export default function PartLibrary() {
 
         // Find material from database
         const batchMaterial = materials.find(
-          (m) => m.name === batch.materialGroup && m.thickness === batch.materialThickness
+          (m) => m.name === batch.materialGroup && m.grade === batch.materialGrade && m.thickness === batch.materialThickness
         );
 
         if (!batchMaterial) {
-          console.warn(`⚠️ Material not found for batch: ${batch.materialGroup} ${batch.materialThickness}mm`);
-          console.log('Available materials:', materials.map(m => ({ name: m.name, thickness: m.thickness })));
+          console.warn(`⚠️ Material not found for batch: ${batch.materialGroup} ${batch.materialGrade} ${batch.materialThickness}mm`);
+          console.log('Available materials:', materials.map(m => ({ name: m.name, grade: m.grade, thickness: m.thickness })));
           continue;
         }
 

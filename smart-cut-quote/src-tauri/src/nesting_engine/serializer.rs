@@ -36,6 +36,9 @@ pub struct NestingOutput {
     /// SVG string representation of the nested layout
     #[serde(skip_serializing_if = "Option::is_none")]
     pub svg_string: Option<String>,
+    /// Multi-bin results (if multi_bin config was provided)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multi_bin_result: Option<super::MultiBinResult>,
 }
 
 /// Single placed item with position and rotation
@@ -148,6 +151,7 @@ impl NestingOutput {
             items_requested: Some(total_requested),
             unplaced_item_ids,
             svg_string: None, // Will be set by caller after generation
+            multi_bin_result: None, // Set by caller if multi-bin config is provided
         }
     }
 }

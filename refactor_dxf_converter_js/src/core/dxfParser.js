@@ -128,10 +128,11 @@ export function getStartPoint(entity) {
       return entity.vertices[0];
 
     case 'ARC':
-      const startAngle = entity.startAngle * Math.PI / 180;
+      // NOTE: dxf-parser already converts DXF angles from degrees to RADIANS
+      // DO NOT convert again!
       return {
-        x: entity.center.x + entity.radius * Math.cos(startAngle),
-        y: entity.center.y + entity.radius * Math.sin(startAngle),
+        x: entity.center.x + entity.radius * Math.cos(entity.startAngle),
+        y: entity.center.y + entity.radius * Math.sin(entity.startAngle),
         z: entity.center.z || 0
       };
 
@@ -184,10 +185,11 @@ export function getEndPoint(entity) {
       return entity.vertices[1];
 
     case 'ARC':
-      const endAngle = entity.endAngle * Math.PI / 180;
+      // NOTE: dxf-parser already converts DXF angles from degrees to RADIANS
+      // DO NOT convert again!
       return {
-        x: entity.center.x + entity.radius * Math.cos(endAngle),
-        y: entity.center.y + entity.radius * Math.sin(endAngle),
+        x: entity.center.x + entity.radius * Math.cos(entity.endAngle),
+        y: entity.center.y + entity.radius * Math.sin(entity.endAngle),
         z: entity.center.z || 0
       };
 
@@ -322,13 +324,12 @@ function getEntityPoints(entity, segments = 16) {
       break;
 
     case 'ARC':
-      const startAngle = entity.startAngle * Math.PI / 180;
-      const endAngle = entity.endAngle * Math.PI / 180;
-      let totalAngle = endAngle - startAngle;
+      // NOTE: dxf-parser already outputs angles in RADIANS
+      let totalAngle = entity.endAngle - entity.startAngle;
       if (totalAngle < 0) totalAngle += 2 * Math.PI;
 
       for (let i = 0; i <= segments; i++) {
-        const angle = startAngle + (totalAngle * i / segments);
+        const angle = entity.startAngle + (totalAngle * i / segments);
         points.push({
           x: entity.center.x + entity.radius * Math.cos(angle),
           y: entity.center.y + entity.radius * Math.sin(angle)

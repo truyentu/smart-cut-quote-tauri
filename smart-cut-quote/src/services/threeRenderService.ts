@@ -247,34 +247,73 @@ export function updateSceneWithEntities(
 
   // Add new entity meshes (only for visible layers)
   console.log(`🌟 Adding ${visibleEntities.length} visible entities to scene`);
+  console.log(`   Scene has ${scene.children.length} children BEFORE adding entity lines`);
+
+  // DEBUG: Check if green test line is still in scene
+  const greenLine = scene.children.find((child: any) => child.userData?.test === 'green-line');
+  if (greenLine) {
+    console.log(`   ✅ GREEN TEST LINE still in scene!`);
+  } else {
+    console.log(`   ❌ GREEN TEST LINE NOT in scene - scene was reset!`);
+  }
+
+  // DEBUG: Calculate overall bounding box of ALL entities
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   visibleEntities.forEach(entity => {
-    const mesh = createEntityMesh(entity);
-
-    // FIX: Convert child positions from local (relative to Group) to world coordinates
-    // before adding to scene. This is critical because Group is at (0,0,0) but children
-    // may have local positions that need to be converted to world space.
-    console.log(`   Entity ${entity.id.slice(0, 8)}: Converting ${mesh.children.length} children from local to world coords`);
-
-    mesh.children.forEach((child, i) => {
-      // Get world position BEFORE removing from Group
-      const worldPos = new THREE.Vector3();
-      child.getWorldPosition(worldPos);
-
-      // Copy world position to child's local position
-      // (this will be its absolute position when added to scene)
-      child.position.copy(worldPos);
-
-      // Force matrix update after position change
-      child.updateMatrix();
-
-      // Store entity ID on each child for selection later
-      child.userData = { entityId: entity.id, childIndex: i };
-
-      // Add to scene with correct world position
-      scene.add(child);
-
-      console.log(`      [${i}] ${child.type} at world pos (${worldPos.x.toFixed(1)}, ${worldPos.y.toFixed(1)}, ${worldPos.z.toFixed(1)})`);
+    entity.vertices.forEach(v => {
+      minX = Math.min(minX, v.x);
+      minY = Math.min(minY, v.y);
+      maxX = Math.max(maxX, v.x);
+      maxY = Math.max(maxY, v.y);
     });
+  });
+  console.log(`📦 Entity bounding box: (${minX.toFixed(1)}, ${minY.toFixed(1)}) to (${maxX.toFixed(1)}, ${maxY.toFixed(1)})`);
+  console.log(`   Size: ${(maxX - minX).toFixed(1)} x ${(maxY - minY).toFixed(1)} mm`);
+  console.log(`   🧪 TEST: Green line is from (325, 110) to (-325, 110)`);
+
+  visibleEntities.forEach(entity => {
+    // CRITICAL TEST: Create Line DIRECTLY without using Groups at all!
+    // This bypasses ALL Group-related issues
+    console.log(`   Entity ${entity.id.slice(0, 8)}: Creating Line DIRECTLY (no Group)`);
+
+    // Get vertices
+    const points: THREE.Vector3[] = entity.vertices.map(v =>
+      new THREE.Vector3(v.x, v.y, 5) // Z=5 to match test objects
+    );
+
+    console.log(`      - ${points.length} vertices from (${points[0]?.x.toFixed(1)}, ${points[0]?.y.toFixed(1)}) to (${points[points.length-1]?.x.toFixed(1)}, ${points[points.length-1]?.y.toFixed(1)})`);
+
+    // Create geometry
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+
+    // Create material
+    const material = new THREE.LineBasicMaterial({
+      color: 0xff00ff, // MAGENTA
+      linewidth: 1,
+      depthTest: false,
+      depthWrite: false
+    });
+
+    // CRITICAL FIX: Use LineLoop for closed polylines, Line for open lines
+    // Check if first and last points are the same (closed contour)
+    const isClosed = points.length > 2 &&
+                     Math.abs(points[0].x - points[points.length-1].x) < 0.01 &&
+                     Math.abs(points[0].y - points[points.length-1].y) < 0.01;
+
+    const line = isClosed
+      ? new THREE.LineLoop(geometry, material)  // Closed contours (circles, rectangles)
+      : new THREE.Line(geometry, material);     // Open lines
+
+    line.renderOrder = 2002;
+    line.userData = { entityId: entity.id, type: 'line', closed: isClosed };
+
+    console.log(`      - Using ${isClosed ? 'LineLoop' : 'Line'} (closed=${isClosed})`);
+
+    // Add DIRECTLY to scene (same as test line that works!)
+    scene.add(line);
+
+    console.log(`      ✅ Line added DIRECTLY to scene at position (${line.position.x}, ${line.position.y}, ${line.position.z})`);
+    console.log(`         - visible=${line.visible}, renderOrder=${line.renderOrder}, geometry.attributes.position.count=${geometry.attributes.position.count}`);
   });
 
   // DEBUG: Log total scene children

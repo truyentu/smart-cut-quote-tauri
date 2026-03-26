@@ -14,7 +14,7 @@
 
 import { parseDxf, extractEntities, validateDxf, getEntityStats, filterEntitiesByType } from './dxfParser.js';
 import { buildContours, separateExteriorAndHoles, validateContours } from './contourBuilder.js';
-import { arcToPoints, circleToPoints, splineToPoints, calculateSignedArea, detectShape } from './geometryUtils.js';
+import { arcToPoints, circleToPoints, ellipseToPoints, splineToPoints, calculateSignedArea, detectShape } from './geometryUtils.js';
 import { formatSparrowJson, validateSparrowJson } from './jsonFormatter.js';
 
 /**
@@ -92,7 +92,7 @@ export async function convertDxfToJson(files, settings = {}) {
       const allEntities = extractEntities(dxf);
 
       // Filter to supported types only
-      const supportedTypes = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'SPLINE'];
+      const supportedTypes = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'ELLIPSE'];
       const entities = filterEntitiesByType(allEntities, supportedTypes);
 
       console.log(`  Entities: ${entities.length} (${allEntities.length} total)`);
@@ -388,16 +388,8 @@ function entityToPoints(entity, arcSegments = 16, splineSegments = 100) {
       break;
 
     case 'ELLIPSE':
-      console.warn('ELLIPSE entity detected - converting to approximate circle');
-      // Approximate as circle (simplified)
-      const ellipsePoints = circleToPoints({
-        center: entity.center,
-        radius: entity.majorAxisEndPoint ?
-          Math.sqrt(
-            Math.pow(entity.majorAxisEndPoint.x, 2) +
-            Math.pow(entity.majorAxisEndPoint.y, 2)
-          ) : 10
-      }, arcSegments);
+      console.log('  ELLIPSE entity detected - converting with proper parametric equation');
+      const ellipsePoints = ellipseToPoints(entity, arcSegments * 2);
       points.push(...ellipsePoints);
       break;
 

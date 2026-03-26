@@ -25,6 +25,8 @@ import {
   Paper,
   TextField,
   Snackbar,
+  Switch,
+  FormControlLabel,
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import SaveIcon from '@mui/icons-material/Save';
@@ -33,12 +35,13 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
 import { useQuoteStore } from '../stores/quoteStore';
 import { generateAndSavePdf } from '../services/pdfService';
-import { getAppSettings } from '../services/database';
+import { getAppSettings, updateAppSettings } from '../services/database';
 import { QuoteSummary } from '../types/quote';
 import DxfThumbnail from '../components/Viewer/DxfThumbnail';
 import PartThumbnail from '../components/Viewer/PartThumbnail';
 import { formatCurrency } from '../lib/formatCurrency';
 import EditCostPanel from '../components/EditCost/EditCostPanel';
+import QuoteRevisionHistory from '../components/Summary/QuoteRevisionHistory';
 import { useI18n } from '../i18n';
 
 export default function Summary() {
@@ -68,6 +71,7 @@ export default function Summary() {
   const [summaryMaterialMarkup, setSummaryMaterialMarkup] = useState(0); // Additional markup for sales adjustment
   const [defaultMaterialMarkup, setDefaultMaterialMarkup] = useState(0); // From settings
   const [showEditCost, setShowEditCost] = useState(false);
+  const [showFabInQuote, setShowFabInQuote] = useState(true);
 
   // Load tax rate and default material markup from database settings
   useEffect(() => {
@@ -76,6 +80,7 @@ export default function Summary() {
         const settings = await getAppSettings();
         setTaxRate(settings.default_tax_rate);
         setDefaultMaterialMarkup(settings.default_material_markup);
+        setShowFabInQuote(settings.show_fabrication_in_quote);
         setSettingsLoaded(true);
       } catch (err) {
         console.error('Failed to load settings:', err);
@@ -209,6 +214,17 @@ export default function Summary() {
     navigate('/nesting');
   };
 
+  const handleFabToggle = async (checked: boolean) => {
+    setShowFabInQuote(checked);
+    await updateAppSettings({ show_fabrication_in_quote: checked });
+  };
+
+  const getProportionalMaterialCost = (file: any, totalFabCost: number, totalMatCost: number) => {
+    if (totalFabCost === 0) return 0;
+    const ratio = (file.totalFabricationCost || 0) / totalFabCost;
+    return totalMatCost * ratio;
+  };
+
   // Show loading state while settings are being loaded or costs are calculating
   if (!settingsLoaded || calculatingCosts) {
     return (
@@ -266,9 +282,12 @@ export default function Summary() {
           {t.summary.title}
         </Typography>
         {currentQuoteId && (
-          <Alert severity="info" sx={{ py: 0 }}>
-            Editing Quote {currentQuoteNumber}
-          </Alert>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Alert severity="info" sx={{ py: 0 }}>
+              Editing Quote {currentQuoteNumber}
+            </Alert>
+            <QuoteRevisionHistory quoteId={currentQuoteId} currentRevision={1} />
+          </Box>
         )}
       </Box>
 
@@ -346,6 +365,18 @@ export default function Summary() {
                   helperText="Add extra markup before sending quote"
                 />
               </Box>
+
+              {/* Fabrication visibility toggle */}
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={showFabInQuote}
+                    onChange={(e) => handleFabToggle(e.target.checked)}
+                    size="small"
+                  />
+                }
+                label={t.summary.showFabricationInQuote}
+              />
 
               <Divider sx={{ my: 2 }} />
 
@@ -455,8 +486,17 @@ export default function Summary() {
                       <TableCell>Name</TableCell>
                       <TableCell align="center">Qty</TableCell>
                       <TableCell>Material</TableCell>
-                      <TableCell align="right">Unit Fab</TableCell>
-                      <TableCell align="right">Total Fab</TableCell>
+                      {showFabInQuote ? (
+                        <>
+                          <TableCell align="right">Unit Fab</TableCell>
+                          <TableCell align="right">Total Fab</TableCell>
+                        </>
+                      ) : (
+                        <>
+                          <TableCell align="right">{t.summary.unitPrice}</TableCell>
+                          <TableCell align="right">{t.summary.combinedPrice}</TableCell>
+                        </>
+                      )}
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -505,14 +545,33 @@ export default function Summary() {
                             {file.materialThickness ? `${file.materialThickness}mm` : ''}
                           </Typography>
                         </TableCell>
-                        <TableCell align="right">
-                          {formatCurrency(file.unitFabricationCost || 0)}
-                        </TableCell>
-                        <TableCell align="right">
-                          <Typography fontWeight="medium">
-                            {formatCurrency(file.totalFabricationCost || 0)}
-                          </Typography>
-                        </TableCell>
+                        {showFabInQuote ? (
+                          <>
+                            <TableCell align="right">
+                              {formatCurrency(file.unitFabricationCost || 0)}
+                            </TableCell>
+                            <TableCell align="right">
+                              <Typography fontWeight="medium">
+                                {formatCurrency(file.totalFabricationCost || 0)}
+                              </Typography>
+                            </TableCell>
+                          </>
+                        ) : (
+                          <>
+                            <TableCell align="right">
+                              {formatCurrency(
+                                ((file.totalFabricationCost || 0) + getProportionalMaterialCost(file, summary.totalFabricationCost, summary.totalMaterialCost)) / file.quantity
+                              )}
+                            </TableCell>
+                            <TableCell align="right">
+                              <Typography fontWeight="medium">
+                                {formatCurrency(
+                                  (file.totalFabricationCost || 0) + getProportionalMaterialCost(file, summary.totalFabricationCost, summary.totalMaterialCost)
+                                )}
+                              </Typography>
+                            </TableCell>
+                          </>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>

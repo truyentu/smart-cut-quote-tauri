@@ -1,0 +1,63 @@
+/**
+ * Split Preview Styles
+ */
+
+/* Resize Handle hover effect */
+.resize-handle:hover {
+  background-color: #2196F3 !important;
+}
+
+.resize-handle:hover > div {
+  background-color: #fff !important;
+}
+
+/* Panel Group styling */
+[data-panel-group] {
+  height: 100%;
+}
+
+[data-panel] {
+  overflow: hidden;
+}
+
+/* Original DXF Viewer canvas */
+.original-dxf-viewer canvas {
+  display: block;
+}
+
+/* Legend items */
+.viewer-legend .legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.viewer-legend .legend-color {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+/* Material selector responsive */
+@media (max-width: 800px) {
+  .material-selector {
+    flex-direction: column;
+  }
+}
+
+/* Animation for apply button */
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(33, 150, 243, 0.4);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(33, 150, 243, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(33, 150, 243, 0);
+  }
+}
+
+.apply-button-pulse {
+  animation: pulse 1s ease-in-out infinite;
+}

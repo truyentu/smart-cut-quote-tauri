@@ -9,6 +9,7 @@ import { writeFile } from '@tauri-apps/plugin-fs';
 import { DxfFile, QuoteSummary } from '../types/quote';
 import { getCompanyInfo, getAppSettings } from './database';
 import { Client as DbClient, CompanyInfo } from './database/types';
+import type { PointTuple, BoundingBox, InternalLine } from '../lib/dxf-converter/types';
 
 // VIETNAMESE FONT SUPPORT:
 import { robotoFont, fontName, fontStyle } from '../assets/fonts/roboto-font';
@@ -47,12 +48,160 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
 }
 
 /**
- * Format currency in Vietnamese style (no decimals, space-separated thousands)
- * Example: 1250370 -> "1 250 370"
+ * Format currency in Vietnamese style
+ * Example: 1250370 -> "1,250,370 VND"
  */
 function formatVND(amount: number): string {
   const rounded = Math.round(amount);
-  return rounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return rounded.toLocaleString('en-US') + ' VND';
+}
+
+/**
+ * Render polygon data to base64 PNG image
+ * Used for multi-part DXF files that have partPolygon data instead of preview base64
+ */
+function renderPolygonToBase64(
+  exterior: PointTuple[],
+  holes: PointTuple[][] = [],
+  internalLines: InternalLine[] = [],
+  boundingBox?: BoundingBox,
+  size: number = 100
+): string | null {
+  try {
+    // Create offscreen canvas
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || exterior.length === 0) return null;
+
+    // Calculate bounds if not provided
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
+
+    if (boundingBox) {
+      minX = boundingBox.minX;
+      maxX = boundingBox.maxX;
+      minY = boundingBox.minY;
+      maxY = boundingBox.maxY;
+    } else {
+      for (const [x, y] of exterior) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+      for (const hole of holes) {
+        for (const [x, y] of hole) {
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y);
+        }
+      }
+    }
+
+    const partWidth = maxX - minX;
+    const partHeight = maxY - minY;
+
+    if (partWidth === 0 || partHeight === 0) return null;
+
+    // Clear canvas with white background
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Calculate scale to fit (with padding)
+    const padding = size * 0.1;
+    const availableSize = size - padding * 2;
+    const scale = Math.min(availableSize / partWidth, availableSize / partHeight) * 0.9;
+
+    // Center the part
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+
+    // Transform context
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(scale, -scale); // Flip Y axis
+    ctx.translate(-centerX, -centerY);
+
+    // Draw fill for exterior (with holes cut out)
+    ctx.beginPath();
+
+    // Draw exterior (CCW for fill)
+    if (exterior.length > 0) {
+      ctx.moveTo(exterior[0][0], exterior[0][1]);
+      for (let i = 1; i < exterior.length; i++) {
+        ctx.lineTo(exterior[i][0], exterior[i][1]);
+      }
+      ctx.closePath();
+    }
+
+    // Draw holes (CW to cut out)
+    for (const hole of holes) {
+      if (hole.length > 0) {
+        ctx.moveTo(hole[0][0], hole[0][1]);
+        for (let i = 1; i < hole.length; i++) {
+          ctx.lineTo(hole[i][0], hole[i][1]);
+        }
+        ctx.closePath();
+      }
+    }
+
+    // Fill with light blue
+    ctx.fillStyle = '#e3f2fd';
+    ctx.fill('evenodd');
+
+    // Draw exterior outline
+    ctx.beginPath();
+    if (exterior.length > 0) {
+      ctx.moveTo(exterior[0][0], exterior[0][1]);
+      for (let i = 1; i < exterior.length; i++) {
+        ctx.lineTo(exterior[i][0], exterior[i][1]);
+      }
+      ctx.closePath();
+    }
+    ctx.strokeStyle = '#1976d2';
+    ctx.lineWidth = 2 / scale;
+    ctx.stroke();
+
+    // Draw hole outlines
+    for (const hole of holes) {
+      ctx.beginPath();
+      if (hole.length > 0) {
+        ctx.moveTo(hole[0][0], hole[0][1]);
+        for (let i = 1; i < hole.length; i++) {
+          ctx.lineTo(hole[i][0], hole[i][1]);
+        }
+        ctx.closePath();
+      }
+      ctx.strokeStyle = '#d32f2f';
+      ctx.lineWidth = 1.5 / scale;
+      ctx.stroke();
+    }
+
+    // Draw internal lines
+    for (const line of internalLines) {
+      ctx.beginPath();
+      ctx.moveTo(line.start[0], line.start[1]);
+      ctx.lineTo(line.end[0], line.end[1]);
+      ctx.strokeStyle = '#FF9800';
+      ctx.lineWidth = 1 / scale;
+      ctx.setLineDash([3 / scale, 3 / scale]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+
+    // Convert to base64 PNG
+    return canvas.toDataURL('image/png');
+  } catch (error) {
+    console.error('Error rendering polygon to base64:', error);
+    return null;
+  }
 }
 
 /**
@@ -322,8 +471,8 @@ function drawPartsTable(
     preview: 25,
     material: 45,
     qty: 15,
-    unitCost: 25,
-    totalCost: 27,
+    unitFabCost: 25,
+    totalFabCost: 27,
   };
 
   // Table header
@@ -345,9 +494,9 @@ function drawPartsTable(
   x += cols.material;
   doc.text('SL', x, y + 5);
   x += cols.qty;
-  doc.text('Đơn giá', x, y + 5);
-  x += cols.unitCost;
-  doc.text('Thành tiền', x, y + 5);
+  doc.text('ĐG Gia công', x, y + 5);
+  x += cols.unitFabCost;
+  doc.text('TT Gia công', x, y + 5);
 
   y += 7;
 
@@ -386,31 +535,58 @@ function drawPartsTable(
     doc.text(name, x, textY);
     x += cols.name;
 
-    // Preview (placeholder dotted rectangle)
+    // Preview thumbnail
     const previewSize = 15;
     const previewX = x + 2;
     const previewY = y + 2;
-    doc.setDrawColor(150, 150, 150);
-    doc.setLineDashPattern([1, 1], 0);
-    doc.rect(previewX, previewY, previewSize, previewSize, 'S');
-    doc.setLineDashPattern([], 0);
 
-    // If we have preview data (base64), try to add it
-    if (file.preview && file.preview.startsWith('data:')) {
+    // Try to render preview image
+    let previewBase64: string | null = null;
+
+    // For multi-part DXF files, render from polygon data
+    if (file.isFromMultiPart && file.partPolygon) {
+      previewBase64 = renderPolygonToBase64(
+        file.partPolygon.exterior,
+        file.partPolygon.holes || [],
+        file.partPolygon.internalLines || [],
+        file.partPolygon.boundingBox,
+        100 // Render at 100px for better quality
+      );
+    } else if (file.preview && file.preview.startsWith('data:')) {
+      // For regular DXF files with existing preview base64
+      previewBase64 = file.preview;
+    }
+
+    if (previewBase64) {
       try {
-        doc.addImage(file.preview, 'PNG', previewX, previewY, previewSize, previewSize);
+        doc.addImage(previewBase64, 'PNG', previewX, previewY, previewSize, previewSize);
       } catch {
-        // Fallback: just show placeholder
+        // Fallback: draw placeholder rectangle
+        doc.setDrawColor(150, 150, 150);
+        doc.setLineDashPattern([1, 1], 0);
+        doc.rect(previewX, previewY, previewSize, previewSize, 'S');
+        doc.setLineDashPattern([], 0);
       }
+    } else {
+      // Fallback: draw placeholder rectangle
+      doc.setDrawColor(150, 150, 150);
+      doc.setLineDashPattern([1, 1], 0);
+      doc.rect(previewX, previewY, previewSize, previewSize, 'S');
+      doc.setLineDashPattern([], 0);
     }
     x += cols.preview;
 
-    // Material (3 lines)
-    if (file.material) {
+    // Material (3 lines) - try material object first, then fallback to split fields
+    const matName = file.material?.name || file.materialGroup;
+    const matGrade = file.material?.grade || file.materialGrade;
+    const matThickness = file.material?.thickness ?? file.materialThickness;
+    if (matName) {
       doc.setFontSize(7);
-      doc.text(file.material.name, x, textY - 2);
-      doc.text(file.material.grade, x, textY + 2);
-      doc.text(`${file.material.thickness}mm`, x, textY + 6);
+      doc.text(matName, x, textY - 2);
+      doc.text(matGrade || '', x, textY + 2);
+      if (matThickness !== undefined) {
+        doc.text(`${matThickness}mm`, x, textY + 6);
+      }
     } else {
       doc.text('N/A', x, textY);
     }
@@ -421,16 +597,16 @@ function drawPartsTable(
     doc.text(file.quantity.toString(), x, textY);
     x += cols.qty;
 
-    // Unit Cost
-    const unitCost = file.unitCost || 0;
+    // Unit Fabrication Cost
+    const unitFabCost = file.unitFabricationCost || 0;
     doc.setFontSize(7);
-    doc.text(formatVND(unitCost), x, textY);
-    x += cols.unitCost;
+    doc.text(formatVND(unitFabCost), x, textY);
+    x += cols.unitFabCost;
 
-    // Total Cost
-    const totalCost = file.totalCost || 0;
+    // Total Fabrication Cost
+    const totalFabCost = file.totalFabricationCost || 0;
     doc.setFont(fontName, 'normal');
-    doc.text(formatVND(totalCost), x, textY);
+    doc.text(formatVND(totalFabCost), x, textY);
     doc.setFont(fontName, 'normal');
 
     // Operations (if any)
@@ -469,10 +645,37 @@ function drawFooter(
 
   const rightColX = margin + contentWidth - 70;
 
-  // Shipping
+  // ✅ NEW: Fabrication Costs Summary
+  doc.setFontSize(10);
+  doc.setFont(fontName, 'normal');
+  doc.setTextColor(50, 50, 50);
+  doc.text('Chi phí gia công:', margin, y);
+  doc.text(formatVND(summary.totalFabricationCost), rightColX + 50, y, { align: 'right' });
+  y += 8;
+
+  // ✅ NEW: Material Costs Breakdown
+  doc.setFontSize(10);
+  doc.text('Chi phí vật liệu:', margin, y);
+  y += 6;
+
+  doc.setFontSize(8);
+  doc.setTextColor(100, 100, 100);
+  summary.materialCostsByType.forEach((material) => {
+    const materialText = `${material.materialGroup} ${material.grade} (${material.thickness}mm) - ${material.area.toFixed(2)}m²`;
+    doc.text(materialText, margin + 5, y);
+    doc.text(formatVND(material.totalCost), rightColX + 50, y, { align: 'right' });
+    y += 5;
+  });
+
   doc.setFontSize(9);
   doc.setFont(fontName, 'normal');
   doc.setTextColor(50, 50, 50);
+  doc.text('Tổng vật liệu:', margin, y);
+  doc.text(formatVND(summary.totalMaterialCost), rightColX + 50, y, { align: 'right' });
+  y += 10;
+
+  // Shipping
+  doc.setFontSize(9);
   doc.text('Vận chuyển:', rightColX, y);
   doc.text(formatVND(summary.shipping), rightColX + 50, y, { align: 'right' });
   y += 8;

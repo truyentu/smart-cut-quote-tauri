@@ -238,6 +238,9 @@ const en = {
     computationTime: 'Computation Time',
     sheets: 'Sheets',
     overallUtilization: 'Overall Utilization',
+    batches: 'Batches',
+    batchOf: 'Batch',
+    selectBatch: 'Select batch to view',
   },
   summary: {
     title: 'Quote Summary',
@@ -257,6 +260,9 @@ const en = {
     exportPdf: 'Export PDF',
     editCostBreakdown: 'Edit Cost Breakdown',
     profitMargin: 'Profit Margin',
+    showFabricationInQuote: 'Show fabrication cost details',
+    combinedPrice: 'Total Price',
+    unitPrice: 'Unit Price',
   },
   editCost: {
     title: 'Edit Cost Breakdown',
@@ -394,6 +400,8 @@ const en = {
     defaultMaterialMarkup: 'Default Material Markup (%)',
     defaultTaxRate: 'Default Tax Rate (%)',
     saveSettings: 'Save Settings',
+    defaultHourlyRate: 'Default Hourly Rate',
+    defaultHourlyRateHelper: 'Used when no machine is selected (VNĐ/hour)',
     // Company tab
     companyInformation: 'Company Information',
     companyInfoPdfNote: 'This information will appear on PDF quotes',

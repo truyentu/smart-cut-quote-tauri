@@ -10,6 +10,7 @@ import AddIcon from '@mui/icons-material/Add';
 import { useI18n } from '../i18n';
 import QuoteGrid from '../components/Dashboard/QuoteGrid';
 import CustomerAnalytics from '../components/Dashboard/CustomerAnalytics';
+import ExpiringQuotesAlert from '../components/Dashboard/ExpiringQuotesAlert';
 import TaskList from '../components/Tasks/TaskList';
 import NewQuoteDialog from '../components/Dialogs/NewQuoteDialog';
 import { useQuoteStore } from '../stores/quoteStore';
@@ -83,6 +84,9 @@ export default function Dashboard() {
           {t.dashboard.newQuote}
         </Button>
       </Box>
+
+      {/* Expiring Quotes Alert */}
+      <ExpiringQuotesAlert />
 
       {/* Task List */}
       <Box sx={{ mb: 4 }}>

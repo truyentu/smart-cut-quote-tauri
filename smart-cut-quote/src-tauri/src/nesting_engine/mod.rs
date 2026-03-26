@@ -6,11 +6,13 @@
 mod nesting;
 mod serializer;
 mod terminator;
+mod multi_bin;
 
 // Re-export public types
-pub use nesting::{run_nesting, NestingConfig, NestingResult};
+pub use nesting::{run_nesting, NestingConfig, NestingResult, OptimizationMode};
 pub use serializer::{NestingOutput, PlacedItem};
 pub use terminator::NativeTerminator;
+pub use multi_bin::{split_strip_into_bins, MultiBinConfig, MultiBinResult, BinResult, BinPlacement, ItemPlacementInfo};
 
 use anyhow::Result;
 use log::info;
@@ -31,6 +33,10 @@ pub struct NestingInput {
     pub use_early_termination: Option<bool>,
     /// Number of worker threads (default: 1)
     pub n_workers: Option<usize>,
+    /// Optimization mode: "quick" (default) or "production"
+    pub mode: Option<String>,
+    /// Multi-bin configuration for splitting strip into fixed-size sheets
+    pub multi_bin: Option<MultiBinConfig>,
 }
 
 /// Run nesting optimization - main entry point for Tauri
@@ -72,15 +78,25 @@ pub fn run_nesting_engine(input: NestingInput) -> Result<NestingOutput, String> 
     info!("Starting nesting engine with time_limit={:?}s", input.time_limit);
 
     // Build configuration
+    let mode = match input.mode.as_deref() {
+        Some("production") => nesting::OptimizationMode::Production,
+        _ => nesting::OptimizationMode::Quick,
+    };
+
     let config = NestingConfig {
         time_limit: input.time_limit.or(Some(300)),
         seed: input.seed,
         use_early_termination: input.use_early_termination.unwrap_or(false),
         n_workers: input.n_workers.unwrap_or(1),
+        mode,
     };
 
     println!("🔍 DEBUG: NestingConfig built:");
     println!("   - config.time_limit = {:?}", config.time_limit);
+    println!("🎯 Optimization settings:");
+    println!("   - Phase ratio: 70% explore / 30% compress");
+    println!("   - Reduced iterations for faster convergence");
+    println!("   - Early termination enabled");
 
     // Create listener and terminator
     let mut listener = DummySolListener;
@@ -109,6 +125,55 @@ pub fn run_nesting_engine(input: NestingInput) -> Result<NestingOutput, String> 
     // Generate SVG visualization
     let svg_string = generate_svg(&result);
     output.svg_string = Some(svg_string);
+
+    // Multi-bin splitting: split long strip into fixed-size sheets
+    if let Some(ref mb_config) = input.multi_bin {
+        info!("Running multi-bin split: max_sheet={}x{}mm", mb_config.max_sheet_width, mb_config.max_sheet_height);
+
+        // Build placement info with item dimensions from the instance
+        let placements_info: Vec<ItemPlacementInfo> = output.layouts
+            .iter()
+            .map(|p| {
+                // Find item in instance to get its area and bounding box
+                let (area, bbox_w, bbox_h) = result.instance.items
+                    .iter()
+                    .find(|(item, _)| item.id == p.item_id)
+                    .map(|(item, _)| {
+                        let bbox = item.shape_orig.bbox();
+                        let w = (bbox.x_max - bbox.x_min) as f64;
+                        let h = (bbox.y_max - bbox.y_min) as f64;
+                        (item.shape_orig.area() as f64, w, h)
+                    })
+                    .unwrap_or((0.0, 0.0, 0.0));
+
+                ItemPlacementInfo {
+                    item_id: p.item_id,
+                    x: p.position_x,
+                    y: p.position_y,
+                    rotation_degrees: p.rotation_degrees,
+                    bbox_width: bbox_w,
+                    bbox_height: bbox_h,
+                    area,
+                }
+            })
+            .collect();
+
+        let mb_result = split_strip_into_bins(
+            &placements_info,
+            output.strip_height,
+            mb_config,
+        );
+
+        info!(
+            "Multi-bin result: {} sheets needed, {} items unplaced",
+            mb_result.total_sheets,
+            mb_result.unplaced_item_ids.len()
+        );
+
+        output.multi_bin_result = Some(mb_result);
+    } else {
+        output.multi_bin_result = None;
+    }
 
     info!(
         "Nesting completed: {} items placed in {:.2}s",

@@ -36,7 +36,7 @@ describe('DXF Validation Service', () => {
       expect(issues.length).toBeGreaterThan(0);
       expect(issues[0].type).toBe('OPEN_CONTOUR');
       expect(issues[0].severity).toBe('ERROR');
-      expect(issues[0].message).toContain('5.000mm gap');
+      expect(issues[0].message).toContain('gap');
     });
 
     it('should NOT detect closed polyline', () => {

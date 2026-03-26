@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WASM Nesting Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background: #0070f3;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #0051bb;
+        }
+        #result {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f5f5f5;
+            border-radius: 5px;
+        }
+        #svg-container {
+            margin-top: 20px;
+            border: 2px solid #ddd;
+            padding: 20px;
+            background: white;
+        }
+        pre {
+            background: #333;
+            color: #0f0;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        .success { color: green; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+    <h1>🧪 WASM Nesting Engine Test</h1>
+
+    <div>
+        <button onclick="testGreet()">1. Test Greet (Simple)</button>
+        <button onclick="testNesting()">2. Test Nesting (Full)</button>
+        <button onclick="clearResults()">Clear</button>
+    </div>
+
+    <div id="result"></div>
+    <div id="svg-container"></div>
+
+    <script type="module">
+        let wasmModule = null;
+
+        // Initialize WASM
+        async function initWasm() {
+            if (wasmModule) return;
+
+            log('🔄 Loading WASM module...');
+
+            try {
+                const wasmImport = await import('/wasm/smart_cut_wasm.js');
+                await wasmImport.default('/wasm/smart_cut_wasm_bg.wasm');
+
+                wasmModule = wasmImport;
+                log('✅ WASM module loaded successfully!', 'success');
+                return true;
+            } catch (error) {
+                log('❌ Failed to load WASM: ' + error.message, 'error');
+                console.error(error);
+                return false;
+            }
+        }
+
+        // Test greet function
+        window.testGreet = async function() {
+            log('Testing greet function...');
+
+            if (!await initWasm()) return;
+
+            try {
+                const message = wasmModule.greet('World');
+                log('✅ Greet result: ' + message, 'success');
+            } catch (error) {
+                log('❌ Greet failed: ' + error.message, 'error');
+                console.error(error);
+            }
+        };
+
+        // Test nesting function
+        window.testNesting = async function() {
+            log('Testing nesting function...');
+
+            if (!await initWasm()) return;
+
+            try {
+                // Create test input (simple rectangle)
+                const sparrowInput = {
+                    name: 'test',
+                    strip_height: 1500,
+                    items: [{
+                        id: 0,
+                        demand: 1,
+                        dxf: 'test.dxf',
+                        allowed_orientations: [0.0, 90.0, 180.0, 270.0],
+                        shape: {
+                            type: 'simple_polygon',
+                            data: [
+                                [0, 0],
+                                [100, 0],
+                                [100, 50],
+                                [0, 50]
+                            ]
+                        }
+                    }]
+                };
+
+                const config = {
+                    time_limit: 10,
+                    seed: null,
+                    use_early_termination: true,
+                    n_workers: 1
+                };
+
+                log('📦 Input data:');
+                log(JSON.stringify(sparrowInput, null, 2));
+                log('⚙️ Config:');
+                log(JSON.stringify(config, null, 2));
+
+                log('🚀 Running nesting...');
+
+                const resultJson = wasmModule.run_nesting_wasm(
+                    JSON.stringify(sparrowInput),
+                    JSON.stringify(config)
+                );
+
+                log('✅ Nesting completed!', 'success');
+
+                const result = JSON.parse(resultJson);
+
+                log('📊 Result:');
+                log('Utilization: ' + result.utilization.toFixed(2) + '%');
+                log('Strip width: ' + result.strip_width.toFixed(2) + ' mm');
+                log('Strip height: ' + result.strip_height.toFixed(2) + ' mm');
+                log('Computation time: ' + result.computation_time_secs.toFixed(2) + ' s');
+                log('Placements: ' + result.placements.length);
+
+                // Display SVG
+                document.getElementById('svg-container').innerHTML = '<h3>SVG Preview:</h3>' + result.svg;
+
+                log('✅ SVG rendered successfully!', 'success');
+
+            } catch (error) {
+                log('❌ Nesting failed: ' + error.message, 'error');
+                console.error(error);
+            }
+        };
+
+        window.clearResults = function() {
+            document.getElementById('result').innerHTML = '';
+            document.getElementById('svg-container').innerHTML = '';
+        };
+
+        function log(message, type = '') {
+            const resultDiv = document.getElementById('result');
+            const p = document.createElement('p');
+            if (type) p.className = type;
+
+            if (message.startsWith('{') || message.startsWith('[')) {
+                const pre = document.createElement('pre');
+                pre.textContent = message;
+                p.appendChild(pre);
+            } else {
+                p.textContent = message;
+            }
+
+            resultDiv.appendChild(p);
+            console.log(message);
+        }
+
+        // Auto-init on load
+        window.addEventListener('load', () => {
+            log('Page loaded. Click a button to test WASM!');
+        });
+    </script>
+</body>
+</html>

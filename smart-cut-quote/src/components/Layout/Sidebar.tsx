@@ -17,6 +17,7 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks';
 import GridOnIcon from '@mui/icons-material/GridOn';
+import AssessmentIcon from '@mui/icons-material/Assessment';
 import SettingsIcon from '@mui/icons-material/Settings';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useQuoteStore } from '../../stores/quoteStore';
@@ -33,7 +34,8 @@ export default function Sidebar() {
     { id: 1, label: t.sidebar.fileUpload, icon: <UploadFileIcon />, path: '/upload' },
     { id: 2, label: t.sidebar.partLibrary, icon: <LibraryBooksIcon />, path: '/library' },
     { id: 3, label: t.sidebar.nesting, icon: <GridOnIcon />, path: '/nesting' },
-    { id: 4, label: t.sidebar.settings, icon: <SettingsIcon />, path: '/settings' },
+    { id: 4, label: t.sidebar.reports, icon: <AssessmentIcon />, path: '/reports' },
+    { id: 5, label: t.sidebar.settings, icon: <SettingsIcon />, path: '/settings' },
   ];
 
   const handleNavigation = (path: string, stage: number) => {

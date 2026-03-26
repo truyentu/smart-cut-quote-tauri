@@ -33,9 +33,10 @@ export async function parseDxfFile(filePath: string): Promise<ParsedDxf> {
   // 3. Extract entities
   const entities: DxfEntity[] = [];
 
-  for (const entity of dxf.entities) {
+  for (let i = 0; i < dxf.entities.length; i++) {
+    const entity = dxf.entities[i];
     try {
-      const parsed = parseEntity(entity);
+      const parsed = parseEntity(entity, i);
       if (parsed) {
         entities.push(parsed);
       }
@@ -61,7 +62,7 @@ export async function parseDxfFile(filePath: string): Promise<ParsedDxf> {
 /**
  * Parse a single DXF entity to internal format
  */
-function parseEntity(entity: any): DxfEntity | null {
+function parseEntity(entity: any, index: number): DxfEntity | null {
   const vertices = extractVertices(entity);
 
   if (vertices.length === 0) {
@@ -75,8 +76,25 @@ function parseEntity(entity: any): DxfEntity | null {
 
   const metadata = calculateMetadata(entityType, vertices);
 
+  // Store original geometry data for CIRCLE and ARC (needed for accurate reload in editor)
+  if (entityType === 'CIRCLE' && entity.center && entity.radius) {
+    metadata.center = { x: entity.center.x, y: entity.center.y };
+    metadata.radius = entity.radius;
+  } else if (entityType === 'ARC' && entity.center && entity.radius) {
+    metadata.center = { x: entity.center.x, y: entity.center.y };
+    metadata.radius = entity.radius;
+    metadata.startAngle = entity.startAngle;
+    metadata.endAngle = entity.endAngle;
+  }
+
+  // Use entity handle from DXF file if available, otherwise generate stable ID
+  // This ensures entity IDs remain consistent across parse/save cycles
+  const entityId = entity.handle
+    ? `handle-${entity.handle}`
+    : `entity-${index}-${entityType}`;
+
   return {
-    id: generateId(),
+    id: entityId,
     type: entityType,
     layer: entity.layer || 'CUTTING',
     vertices,
@@ -398,9 +416,4 @@ function calculateBounds(entities: DxfEntity[]): ParsedDxf['bounds'] {
   };
 }
 
-/**
- * Generate unique ID for entity
- */
-function generateId(): string {
-  return `entity-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-}
+// generateId removed - now using entity.handle from DXF file for stable IDs

@@ -12,13 +12,33 @@ use rand::SeedableRng;
 use rand_xoshiro::Xoshiro256PlusPlus;
 use sparrow::config::*;
 use sparrow::consts::{
-    DEFAULT_COMPRESS_TIME_RATIO, DEFAULT_EXPLORE_TIME_RATIO, DEFAULT_FAIL_DECAY_RATIO_CMPR,
+    DEFAULT_FAIL_DECAY_RATIO_CMPR,
     DEFAULT_MAX_CONSEQ_FAILS_EXPL,
 };
 use sparrow::optimizer::optimize;
 use sparrow::util::listener::SolutionListener;
 use sparrow::util::terminator::Terminator;
 use std::time::Duration;
+
+// Custom time ratios optimized for quoting speed (70% explore, 30% compress)
+const EXPLORE_TIME_RATIO: f32 = 0.70;
+const COMPRESS_TIME_RATIO: f32 = 0.30;
+
+/// Optimization mode for nesting
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OptimizationMode {
+    /// Fast optimization for quoting (15-30s, ~85% utilization)
+    Quick,
+    /// Thorough optimization for production (60-300s, ~90%+ utilization)
+    Production,
+}
+
+impl Default for OptimizationMode {
+    fn default() -> Self {
+        Self::Quick
+    }
+}
 
 /// Configuration for nesting optimization
 #[derive(Debug, Clone)]
@@ -31,6 +51,8 @@ pub struct NestingConfig {
     pub use_early_termination: bool,
     /// Number of worker threads
     pub n_workers: usize,
+    /// Optimization mode (Quick for quoting, Production for full quality)
+    pub mode: OptimizationMode,
 }
 
 impl Default for NestingConfig {
@@ -40,6 +62,7 @@ impl Default for NestingConfig {
             seed: None,
             use_early_termination: false,
             n_workers: 1,
+            mode: OptimizationMode::Quick,
         }
     }
 }
@@ -106,16 +129,16 @@ pub fn run_nesting<L: SolutionListener, T: Terminator>(
         Some(time_limit) => {
             println!("✅ Using user-specified time_limit: {}s", time_limit);
             (
-                Duration::from_secs(time_limit).mul_f32(DEFAULT_EXPLORE_TIME_RATIO),
-                Duration::from_secs(time_limit).mul_f32(DEFAULT_COMPRESS_TIME_RATIO),
+                Duration::from_secs(time_limit).mul_f32(EXPLORE_TIME_RATIO),
+                Duration::from_secs(time_limit).mul_f32(COMPRESS_TIME_RATIO),
             )
         },
         None => {
             warn!("[MAIN] no time limit specified, using default 600s");
             println!("⚠️ No time_limit specified, using default 600s");
             (
-                Duration::from_secs(600).mul_f32(DEFAULT_EXPLORE_TIME_RATIO),
-                Duration::from_secs(600).mul_f32(DEFAULT_COMPRESS_TIME_RATIO),
+                Duration::from_secs(600).mul_f32(EXPLORE_TIME_RATIO),
+                Duration::from_secs(600).mul_f32(COMPRESS_TIME_RATIO),
             )
         }
     };
@@ -138,19 +161,32 @@ pub fn run_nesting<L: SolutionListener, T: Terminator>(
     sparrow_config.expl_cfg.separator_config.n_workers = config.n_workers;
     sparrow_config.cmpr_cfg.separator_config.n_workers = config.n_workers;
 
-    // Optimize for speed over quality (for quoting purposes)
-    // Reduce the number of iterations in separator to respond faster to timeout
-    sparrow_config.expl_cfg.separator_config.strike_limit = 3; // Default is higher
-    sparrow_config.expl_cfg.separator_config.iter_no_imprv_limit = 50; // Default is higher
-    sparrow_config.cmpr_cfg.separator_config.strike_limit = 2;
-    sparrow_config.cmpr_cfg.separator_config.iter_no_imprv_limit = 25;
-
-    if config.use_early_termination {
-        sparrow_config.expl_cfg.max_conseq_failed_attempts =
-            Some(DEFAULT_MAX_CONSEQ_FAILS_EXPL);
-        sparrow_config.cmpr_cfg.shrink_decay =
-            ShrinkDecayStrategy::FailureBased(DEFAULT_FAIL_DECAY_RATIO_CMPR);
-        warn!("[MAIN] early termination enabled!");
+    // Configure optimization parameters based on mode
+    match config.mode {
+        OptimizationMode::Quick => {
+            // Aggressive reduction for fast quoting
+            sparrow_config.expl_cfg.separator_config.strike_limit = 2;
+            sparrow_config.expl_cfg.separator_config.iter_no_imprv_limit = 25;
+            sparrow_config.cmpr_cfg.separator_config.strike_limit = 1;
+            sparrow_config.cmpr_cfg.separator_config.iter_no_imprv_limit = 12;
+            // Always enable early termination in quick mode
+            sparrow_config.expl_cfg.max_conseq_failed_attempts =
+                Some(DEFAULT_MAX_CONSEQ_FAILS_EXPL);
+            sparrow_config.cmpr_cfg.shrink_decay =
+                ShrinkDecayStrategy::FailureBased(DEFAULT_FAIL_DECAY_RATIO_CMPR);
+            info!("[MAIN] Quick mode: reduced iterations, early termination ON");
+        }
+        OptimizationMode::Production => {
+            // Keep sparrow defaults for full quality (strike_limit=3, iter_no_imprv_limit=50)
+            // Only enable early termination if explicitly requested
+            if config.use_early_termination {
+                sparrow_config.expl_cfg.max_conseq_failed_attempts =
+                    Some(DEFAULT_MAX_CONSEQ_FAILS_EXPL);
+                sparrow_config.cmpr_cfg.shrink_decay =
+                    ShrinkDecayStrategy::FailureBased(DEFAULT_FAIL_DECAY_RATIO_CMPR);
+            }
+            info!("[MAIN] Production mode: full quality optimization");
+        }
     }
 
     // Setup random number generator

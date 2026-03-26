@@ -20,6 +20,7 @@ import PartLibrary from './pages/PartLibrary';
 import Nesting from './pages/Nesting';
 import Summary from './pages/Summary';
 import Settings from './pages/Settings';
+import Reports from './pages/Reports';
 import DxfEditorTest from './pages/DxfEditorTest';
 
 function App() {
@@ -67,6 +68,7 @@ function App() {
             <Route path="/nesting" element={<Nesting />} />
             <Route path="/summary" element={<Summary />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/reports" element={<Reports />} />
             <Route path="/dxf-editor-test" element={<DxfEditorTest />} />
           </Routes>
         </AppLayout>

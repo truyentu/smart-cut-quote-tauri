@@ -258,7 +258,22 @@ function getEntityPointsForBounds(entity) {
       break;
 
     case 'ELLIPSE':
-      points.push(entity.center);
+      // Approximate bounding box points for ellipse
+      if (entity.majorAxisEndPoint) {
+        const mx = entity.majorAxisEndPoint.x || 0;
+        const my = entity.majorAxisEndPoint.y || 0;
+        const a = Math.sqrt(mx * mx + my * my);
+        const ratio = entity.axisRatio || 1.0;
+        const b = a * ratio;
+        // Use max of (a, b) as conservative radius for bbox
+        const r = Math.max(a, b);
+        points.push(
+          { x: entity.center.x - r, y: entity.center.y - r },
+          { x: entity.center.x + r, y: entity.center.y + r }
+        );
+      } else {
+        points.push(entity.center);
+      }
       break;
 
     case 'SPLINE':
