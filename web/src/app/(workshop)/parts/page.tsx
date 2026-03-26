@@ -7,7 +7,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useQuoteStore } from '@/stores/quoteStore';
 import { useWorkshopStore } from '@/stores/workshopStore';
-import { Calculator, Loader2 } from 'lucide-react';
+import { Calculator, Loader2, Save } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { PartRow } from '@/components/parts/PartRow';
 import { CostSummary } from '@/components/parts/CostSummary';
 import { EditCostPanel } from '@/components/parts/EditCostPanel';
@@ -52,6 +53,9 @@ export default function PartsPage() {
   const [calcSuccess, setCalcSuccess] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
   const [showEditCost, setShowEditCost] = useState(false);
+  const router = useRouter();
+  const saveQuote = useQuoteStore((s) => s.saveQuote);
+  const [saving, setSaving] = useState(false);
 
   // Load materials, machines, operations from Supabase via PostgREST
   useEffect(() => {
@@ -380,6 +384,27 @@ export default function PartsPage() {
     }
   };
 
+  // Save as Quote
+  const handleSaveQuote = async () => {
+    if (!currentWorkshop) {
+      setCalcError('No workshop selected');
+      return;
+    }
+
+    setSaving(true);
+    setCalcError(null);
+
+    try {
+      const result = await saveQuote(currentWorkshop.workshop_id);
+      router.push(`/quotes/${result.id}`);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to save quote';
+      setCalcError(message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Summary calculations
   const totalParts = files.length;
   const totalQuantity = files.reduce((sum, f) => sum + (f.quantity || 0), 0);
@@ -401,6 +426,23 @@ export default function PartsPage() {
         <CardHeader className="flex flex-row items-center justify-between py-3">
           <CardTitle className="text-lg">Part Library</CardTitle>
           <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={handleSaveQuote}
+              disabled={saving || files.every((f) => !f.totalFabricationCost)}
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                <>
+                  <Save className="mr-2 h-4 w-4" />
+                  Save as Quote
+                </>
+              )}
+            </Button>
             <Button
               variant="outline"
               onClick={() => setShowEditCost(true)}

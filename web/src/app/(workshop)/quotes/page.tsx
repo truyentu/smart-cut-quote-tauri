@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +23,7 @@ export default function QuotesPage() {
   const currentWorkshop = useWorkshopStore((s) => s.currentWorkshop);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
 
   useEffect(() => {
     if (!currentWorkshop) return;
@@ -74,7 +76,7 @@ export default function QuotesPage() {
     <div className="p-6 space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Quotes</h1>
-        <Button>
+        <Button onClick={() => router.push('/parts')}>
           <Plus className="mr-2 h-4 w-4" /> New Quote
         </Button>
       </div>
@@ -103,7 +105,11 @@ export default function QuotesPage() {
               </TableHeader>
               <TableBody>
                 {quotes.map((quote) => (
-                  <TableRow key={quote.id} className="cursor-pointer hover:bg-muted/50">
+                  <TableRow
+                    key={quote.id}
+                    className="cursor-pointer hover:bg-muted/50"
+                    onClick={() => router.push(`/quotes/${quote.id}`)}
+                  >
                     <TableCell className="font-medium">{quote.quote_number}</TableCell>
                     <TableCell>{quote.client_name}</TableCell>
                     <TableCell>
