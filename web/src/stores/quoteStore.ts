@@ -37,6 +37,7 @@ export interface DxfFile {
   operations?: string[];
   unitFabricationCost?: number;
   totalFabricationCost?: number;
+  priceMarkup?: number;
 }
 
 export interface MaterialCostByType {

@@ -10,6 +10,7 @@ import { useWorkshopStore } from '@/stores/workshopStore';
 import { Calculator, Loader2 } from 'lucide-react';
 import { PartRow } from '@/components/parts/PartRow';
 import { CostSummary } from '@/components/parts/CostSummary';
+import { EditCostPanel } from '@/components/parts/EditCostPanel';
 import { supabase } from '@/lib/supabase/client';
 import type { Machine, Operation } from '@/lib/pricing/types';
 
@@ -39,6 +40,7 @@ export default function PartsPage() {
   const [calcError, setCalcError] = useState<string | null>(null);
   const [calcSuccess, setCalcSuccess] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
+  const [showEditCost, setShowEditCost] = useState(false);
 
   // Load materials, machines, operations from Supabase via PostgREST
   useEffect(() => {
@@ -181,6 +183,7 @@ export default function PartsPage() {
           <div className="flex gap-2">
             <Button
               variant="outline"
+              onClick={() => setShowEditCost(true)}
               disabled={files.every((f) => !f.totalFabricationCost)}
             >
               Edit Cost
@@ -268,6 +271,9 @@ export default function PartsPage() {
         totalMaterialCost={totalMaterialCost}
         materialCostsByType={materialCostsByType}
       />
+
+      {/* Edit Cost Panel */}
+      <EditCostPanel open={showEditCost} onClose={() => setShowEditCost(false)} />
     </div>
   );
 }
