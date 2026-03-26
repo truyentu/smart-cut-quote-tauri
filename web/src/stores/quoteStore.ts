@@ -29,6 +29,22 @@ export interface DxfFile {
       height: number;
     };
   };
+  // Part Library fields
+  machine?: string;
+  materialGroup?: string;
+  materialGrade?: string;
+  materialThickness?: number;
+  operations?: string[];
+  unitFabricationCost?: number;
+  totalFabricationCost?: number;
+}
+
+export interface MaterialCostByType {
+  materialGroup: string;
+  grade: string;
+  thickness: number;
+  area: number; // m²
+  totalCost: number;
 }
 
 export interface WorkshopSettings {
@@ -112,6 +128,9 @@ interface QuoteState {
   orderId: string | null;
   orderNumber: string | null;
 
+  // Part Library
+  materialCostsByType: MaterialCostByType[];
+
   // Loading states
   isLoading: boolean;
   error: string | null;
@@ -140,7 +159,9 @@ interface QuoteActions {
   // Nesting & Pricing
   setNestingInput: (input: SparrowJson) => void;
   setNestingResult: (result: NestingResult) => void;
+  setBatchedNestingResults: (results: Record<string, NestingResult>) => void;
   setQuoteSummary: (summary: QuoteSummary) => void;
+  setMaterialCostsByType: (costs: MaterialCostByType[]) => void;
 
   // Customer
   setCustomerInfo: (info: {
@@ -177,6 +198,7 @@ const initialState: QuoteState = {
   customerNotes: '',
   referralCode: '',
   referralDiscount: 0,
+  materialCostsByType: [],
   orderId: null,
   orderNumber: null,
   isLoading: false,
@@ -327,7 +349,11 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
   // Nesting & Pricing
   setNestingInput: (input) => set({ nestingInput: input }),
   setNestingResult: (result) => set({ nestingResult: result }),
+  setBatchedNestingResults: (_results) => {
+    // TODO: Apply batched nesting results per material type
+  },
   setQuoteSummary: (summary) => set({ quoteSummary: summary }),
+  setMaterialCostsByType: (costs) => set({ materialCostsByType: costs }),
 
   // Customer
   setCustomerInfo: (info) =>
