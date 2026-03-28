@@ -9,12 +9,14 @@ import { Button } from '@/components/ui/button';
 import { LogOut } from 'lucide-react';
 import LanguageToggle from '@/components/LanguageToggle';
 import { useI18n } from '@/lib/i18n';
+import WorkflowStageIndicator from '@/components/WorkflowStageIndicator';
 
 export default function WorkshopLayout({ children }: { children: ReactNode }) {
   return (
     <WorkshopProvider>
       <div className="min-h-screen bg-background">
         <NavBar />
+        <WorkflowStageIndicator />
         <main className="flex-1">
           {children}
         </main>
