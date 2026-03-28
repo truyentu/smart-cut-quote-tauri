@@ -10,7 +10,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useQuoteStore, type SummaryAdjustments } from '@/stores/quoteStore';
 import { useWorkshopStore } from '@/stores/workshopStore';
 import { useI18n } from '@/lib/i18n';
-import { ArrowLeft, Save, Loader2, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Save, Loader2, AlertTriangle, FileDown } from 'lucide-react';
+import { generateWorkshopQuotePdf } from '@/lib/pdf/generateWorkshopQuotePdf';
 
 export default function SummaryPage() {
   const router = useRouter();
@@ -82,6 +83,17 @@ export default function SummaryPage() {
     }
   };
 
+  const handleExportPdf = () => {
+    generateWorkshopQuotePdf({
+      workshopName: currentWorkshop?.workshop_name || 'Workshop',
+      client,
+      files,
+      materialCostsByType,
+      adjustments: adj,
+      quoteNumber: saveSuccess || undefined,
+    });
+  };
+
   // No parts warning
   if (partsWithCosts.length === 0) {
     return (
@@ -116,6 +128,10 @@ export default function SummaryPage() {
           <Button onClick={handleSave} disabled={saving}>
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
             {t.summary.saveQuote}
+          </Button>
+          <Button variant="outline" onClick={handleExportPdf}>
+            <FileDown className="mr-2 h-4 w-4" />
+            {t.summary.exportPdf}
           </Button>
         </div>
       </div>
