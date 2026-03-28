@@ -384,6 +384,144 @@ export interface Database {
         }
         Relationships: []
       }
+      workshop_clients: {
+        Row: {
+          row_id: string
+          id: string
+          workshop_id: string
+          company_name: string
+          phone: string | null
+          email: string | null
+          business_no: string | null
+          billing_address_line1: string | null
+          billing_address_line2: string | null
+          billing_city: string | null
+          billing_state: string | null
+          billing_zip: string | null
+          billing_country: string | null
+          shipping_address_line1: string | null
+          shipping_address_line2: string | null
+          shipping_city: string | null
+          shipping_state: string | null
+          shipping_zip: string | null
+          shipping_country: string | null
+          additional_price_markup: number | null
+          additional_material_markup: number | null
+          quote_prefix: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          row_id?: string
+          id: string
+          workshop_id: string
+          company_name: string
+          phone?: string | null
+          email?: string | null
+          business_no?: string | null
+          billing_address_line1?: string | null
+          billing_address_line2?: string | null
+          billing_city?: string | null
+          billing_state?: string | null
+          billing_zip?: string | null
+          billing_country?: string | null
+          shipping_address_line1?: string | null
+          shipping_address_line2?: string | null
+          shipping_city?: string | null
+          shipping_state?: string | null
+          shipping_zip?: string | null
+          shipping_country?: string | null
+          additional_price_markup?: number | null
+          additional_material_markup?: number | null
+          quote_prefix?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          row_id?: string
+          id?: string
+          workshop_id?: string
+          company_name?: string
+          phone?: string | null
+          email?: string | null
+          business_no?: string | null
+          billing_address_line1?: string | null
+          billing_address_line2?: string | null
+          billing_city?: string | null
+          billing_state?: string | null
+          billing_zip?: string | null
+          billing_country?: string | null
+          shipping_address_line1?: string | null
+          shipping_address_line2?: string | null
+          shipping_city?: string | null
+          shipping_state?: string | null
+          shipping_zip?: string | null
+          shipping_country?: string | null
+          additional_price_markup?: number | null
+          additional_material_markup?: number | null
+          quote_prefix?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      workshop_company_info: {
+        Row: {
+          id: string
+          workshop_id: string
+          company_name: string | null
+          logo_url: string | null
+          phone: string | null
+          email: string | null
+          address_line1: string | null
+          address_line2: string | null
+          city: string | null
+          state: string | null
+          zip: string | null
+          country: string | null
+          tax_id: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          workshop_id: string
+          company_name?: string | null
+          logo_url?: string | null
+          phone?: string | null
+          email?: string | null
+          address_line1?: string | null
+          address_line2?: string | null
+          city?: string | null
+          state?: string | null
+          zip?: string | null
+          country?: string | null
+          tax_id?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          workshop_id?: string
+          company_name?: string | null
+          logo_url?: string | null
+          phone?: string | null
+          email?: string | null
+          address_line1?: string | null
+          address_line2?: string | null
+          city?: string | null
+          state?: string | null
+          zip?: string | null
+          country?: string | null
+          tax_id?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       v_pending_orders_for_sync: {
@@ -469,6 +607,20 @@ export interface Database {
       generate_quote_number: {
         Args: { p_workshop_id: string }
         Returns: string
+      }
+      ws_search_clients_by_phone: {
+        Args: { p_workshop_id: string; p_phone: string }
+        Returns: {
+          row_id: string
+          id: string
+          workshop_id: string
+          company_name: string
+          phone: string | null
+          email: string | null
+          business_no: string | null
+          quote_prefix: string | null
+          is_active: boolean
+        }[]
       }
     }
   }
