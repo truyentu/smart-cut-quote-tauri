@@ -10,6 +10,7 @@ import { useQuoteStore } from '@/stores/quoteStore';
 import { supabase } from '@/lib/supabase/client';
 import { useI18n } from '@/lib/i18n';
 import { useRouter } from 'next/navigation';
+import NewQuoteDialog from '@/components/quotes/NewQuoteDialog';
 import {
   FileText, Package, Calculator, TrendingUp,
   Plus, Loader2, Send, Check, X, ArrowRight,
@@ -32,6 +33,7 @@ export default function DashboardPage() {
 
   const [quotes, setQuotes] = useState<DashboardQuote[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showNewQuote, setShowNewQuote] = useState(false);
 
   const loadQuotes = useCallback(async () => {
     if (!currentWorkshop) return;
@@ -148,7 +150,7 @@ export default function DashboardPage() {
             {t.dashboard.welcome} {currentWorkshop?.workshop_name || 'SmartCut'}
           </p>
         </div>
-        <Button onClick={() => router.push('/parts')}>
+        <Button onClick={() => setShowNewQuote(true)}>
           <Plus className="mr-2 h-4 w-4" />
           {t.dashboard.newQuote}
         </Button>
@@ -298,6 +300,8 @@ export default function DashboardPage() {
           </div>
         </CardContent>
       </Card>
+
+      <NewQuoteDialog open={showNewQuote} onOpenChange={setShowNewQuote} />
     </div>
   );
 }

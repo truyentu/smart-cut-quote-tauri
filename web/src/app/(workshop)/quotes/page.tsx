@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useWorkshopStore } from '@/stores/workshopStore';
 import { supabase } from '@/lib/supabase/client';
 import { Plus, FileText, Loader2 } from 'lucide-react';
+import NewQuoteDialog from '@/components/quotes/NewQuoteDialog';
 
 interface Quote {
   id: string;
@@ -24,6 +25,7 @@ export default function QuotesPage() {
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const [showNewQuote, setShowNewQuote] = useState(false);
 
   useEffect(() => {
     if (!currentWorkshop) return;
@@ -76,7 +78,7 @@ export default function QuotesPage() {
     <div className="p-6 space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Quotes</h1>
-        <Button onClick={() => router.push('/parts')}>
+        <Button onClick={() => setShowNewQuote(true)}>
           <Plus className="mr-2 h-4 w-4" /> New Quote
         </Button>
       </div>
@@ -130,6 +132,8 @@ export default function QuotesPage() {
           )}
         </CardContent>
       </Card>
+
+      <NewQuoteDialog open={showNewQuote} onOpenChange={setShowNewQuote} />
     </div>
   );
 }
