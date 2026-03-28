@@ -8,7 +8,7 @@ import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components
 import { useQuoteStore } from '@/stores/quoteStore';
 import type { DxfFile } from '@/stores/quoteStore';
 import { useWorkshopStore } from '@/stores/workshopStore';
-import { Calculator, Loader2, Save, Upload } from 'lucide-react';
+import { ArrowRight, Calculator, Loader2, Save, Upload } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { PartRow } from '@/components/parts/PartRow';
 import { CostSummary } from '@/components/parts/CostSummary';
@@ -614,13 +614,22 @@ export default function PartsPage() {
       </Card>
 
       {/* Summary Footer */}
-      <CostSummary
-        totalParts={totalParts}
-        totalQuantity={totalQuantity}
-        totalFabCost={totalFabCost}
-        totalMaterialCost={totalMaterialCost}
-        materialCostsByType={materialCostsByType}
-      />
+      <div className="flex items-center justify-between">
+        <CostSummary
+          totalParts={totalParts}
+          totalQuantity={totalQuantity}
+          totalFabCost={totalFabCost}
+          totalMaterialCost={totalMaterialCost}
+          materialCostsByType={materialCostsByType}
+        />
+        <Button
+          onClick={() => router.push('/summary')}
+          disabled={files.every((f) => !f.totalFabricationCost)}
+        >
+          {t.summary.proceedToSummary}
+          <ArrowRight className="ml-2 h-4 w-4" />
+        </Button>
+      </div>
 
       {/* Edit Cost Panel */}
       <EditCostPanel open={showEditCost} onClose={() => setShowEditCost(false)} />

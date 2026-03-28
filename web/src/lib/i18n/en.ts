@@ -6,6 +6,7 @@ const en = {
     quotes: 'Quotes',
     settings: 'Settings',
     clients: 'Clients',
+    summary: 'Summary',
   },
   dashboard: {
     title: 'Dashboard',

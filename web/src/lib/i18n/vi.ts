@@ -8,6 +8,7 @@ const vi: Translations = {
     quotes: 'Báo giá',
     settings: 'Cài đặt',
     clients: 'Khách hàng',
+    summary: 'Tổng hợp',
   },
   dashboard: {
     title: 'Bảng điều khiển',
