@@ -1,17 +1,21 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useQuoteStore } from '@/stores/quoteStore';
+import type { DxfFile } from '@/stores/quoteStore';
 import { useWorkshopStore } from '@/stores/workshopStore';
-import { Calculator, Loader2, Save } from 'lucide-react';
+import { Calculator, Loader2, Save, Upload } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { PartRow } from '@/components/parts/PartRow';
 import { CostSummary } from '@/components/parts/CostSummary';
 import { EditCostPanel } from '@/components/parts/EditCostPanel';
+import { useI18n } from '@/lib/i18n';
+import SplitPreviewDialog from '@/components/parts/SplitPreviewDialog';
+import PartDetailSheet from '@/components/parts/PartDetailSheet';
 import { supabase } from '@/lib/supabase/client';
 import type { Machine, Operation, Material } from '@/lib/pricing/types';
 import { runNesting, initWasm } from '@/lib/wasm/nestingEngine';
@@ -44,6 +48,12 @@ export default function PartsPage() {
   const setNestingResult = useQuoteStore((s) => s.setNestingResult);
   const setBatchedNestingResults = useQuoteStore((s) => s.setBatchedNestingResults);
   const setMaterialCostsByType = useQuoteStore((s) => s.setMaterialCostsByType);
+  const addFiles = useQuoteStore((s) => s.addFiles);
+  const removeFile = useQuoteStore((s) => s.removeFile);
+  const pendingSplit = useQuoteStore((s) => s.pendingSplit);
+  const confirmSplit = useQuoteStore((s) => s.confirmSplit);
+  const cancelSplit = useQuoteStore((s) => s.cancelSplit);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [materials, setMaterials] = useState<MaterialRow[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
@@ -54,11 +64,44 @@ export default function PartsPage() {
   const [dataLoading, setDataLoading] = useState(true);
   const [showEditCost, setShowEditCost] = useState(false);
   const router = useRouter();
+  const { t } = useI18n();
   const saveQuote = useQuoteStore((s) => s.saveQuote);
   const [saving, setSaving] = useState(false);
+  const [previewFile, setPreviewFile] = useState<DxfFile | null>(null);
 
   // Load materials, machines, operations from Supabase via PostgREST
   useEffect(() => {
+    // DEV MODE: Use mock data
+    if (process.env.NEXT_PUBLIC_DEV_SKIP_AUTH === 'true') {
+      setMaterials([
+        { id: 'mat-1', name: 'Stainless Steel', grade: '304', thickness: 1.5, price_per_kg: 85000, density: 7930, cutting_speed: 3500, pierce_cost: 500, is_active: true },
+        { id: 'mat-2', name: 'Stainless Steel', grade: '304', thickness: 2.0, price_per_kg: 85000, density: 7930, cutting_speed: 3000, pierce_cost: 600, is_active: true },
+        { id: 'mat-3', name: 'Stainless Steel', grade: '304', thickness: 3.0, price_per_kg: 85000, density: 7930, cutting_speed: 2000, pierce_cost: 800, is_active: true },
+        { id: 'mat-4', name: 'Stainless Steel', grade: '201', thickness: 1.5, price_per_kg: 55000, density: 7930, cutting_speed: 3500, pierce_cost: 500, is_active: true },
+        { id: 'mat-5', name: 'Mild Steel', grade: '', thickness: 1.6, price_per_kg: 18000, density: 7850, cutting_speed: 4000, pierce_cost: 400, is_active: true },
+        { id: 'mat-6', name: 'Mild Steel', grade: '', thickness: 3.0, price_per_kg: 18000, density: 7850, cutting_speed: 2500, pierce_cost: 600, is_active: true },
+        { id: 'mat-7', name: 'Mild Steel', grade: '', thickness: 5.0, price_per_kg: 18000, density: 7850, cutting_speed: 1500, pierce_cost: 1000, is_active: true },
+        { id: 'mat-8', name: 'Aluminum', grade: '6061', thickness: 2.0, price_per_kg: 75000, density: 2710, cutting_speed: 5000, pierce_cost: 300, is_active: true },
+        { id: 'mat-9', name: 'Aluminum', grade: '5052', thickness: 3.0, price_per_kg: 70000, density: 2680, cutting_speed: 4000, pierce_cost: 400, is_active: true },
+      ]);
+      setMachines([
+        { id: 'mach-1', name: 'Fiber Laser 3kW', hourlyRate: 800000 },
+        { id: 'mach-2', name: 'Fiber Laser 6kW', hourlyRate: 1200000 },
+        { id: 'mach-3', name: 'CO2 Laser', hourlyRate: 500000 },
+        { id: 'mach-4', name: 'Plasma CNC', hourlyRate: 350000 },
+      ]);
+      setOperations([
+        { id: 'op-1', name: 'Bending', costType: 'per_unit', cost: 5000, timeMinutes: 2 },
+        { id: 'op-2', name: 'Welding', costType: 'per_length', cost: 15000 },
+        { id: 'op-3', name: 'Deburring', costType: 'per_unit', cost: 3000, timeMinutes: 1 },
+        { id: 'op-4', name: 'Painting', costType: 'per_area', cost: 50000 },
+        { id: 'op-5', name: 'Tapping', costType: 'per_count', cost: 2000 },
+        { id: 'op-6', name: 'Assembly', costType: 'time_based', cost: 0, timeMinutes: 30 },
+      ]);
+      setDataLoading(false);
+      return;
+    }
+
     if (!currentWorkshop) {
       setDataLoading(false);
       return;
@@ -119,6 +162,30 @@ export default function PartsPage() {
     };
     loadData();
   }, [currentWorkshop]);
+
+  // File upload handlers
+  const handleFileUpload = useCallback(async (fileList: FileList | File[]) => {
+    const dxfFiles = Array.from(fileList).filter(
+      (f) => f.name.toLowerCase().endsWith('.dxf')
+    );
+    if (dxfFiles.length === 0) {
+      setCalcError('Please select DXF files');
+      return;
+    }
+    setCalcError(null);
+    await addFiles(dxfFiles);
+  }, [addFiles]);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handleFileUpload(e.dataTransfer.files);
+  }, [handleFileUpload]);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
 
   // Material selector helpers
   const getMaterialGroups = useMemo(() => {
@@ -426,6 +493,22 @@ export default function PartsPage() {
         <CardHeader className="flex flex-row items-center justify-between py-3">
           <CardTitle className="text-lg">Part Library</CardTitle>
           <div className="flex gap-2">
+            {/* Hidden file input */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".dxf"
+              multiple
+              className="hidden"
+              onChange={(e) => e.target.files && handleFileUpload(e.target.files)}
+            />
+            <Button
+              variant="outline"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="mr-2 h-4 w-4" />
+              Upload DXF
+            </Button>
             <Button
               variant="outline"
               onClick={handleSaveQuote}
@@ -457,12 +540,12 @@ export default function PartsPage() {
               {isCalculating ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Processing...
+                  {t.parts.calculating}
                 </>
               ) : (
                 <>
                   <Calculator className="mr-2 h-4 w-4" />
-                  Calculate Quote
+                  {t.parts.calculateQuote}
                 </>
               )}
             </Button>
@@ -478,7 +561,7 @@ export default function PartsPage() {
       )}
       {calcSuccess && (
         <Alert>
-          <AlertDescription>✅ Quote calculated successfully</AlertDescription>
+          <AlertDescription>✅ {t.parts.quoteSuccess}</AlertDescription>
         </Alert>
       )}
 
@@ -486,22 +569,26 @@ export default function PartsPage() {
       <Card className="flex-1 overflow-hidden">
         <CardContent className="p-0">
           {files.length === 0 ? (
-            <div className="flex items-center justify-center h-64 text-muted-foreground">
-              No parts uploaded. Go to Upload to add DXF files.
+            <div
+              className="flex flex-col items-center justify-center h-64 text-muted-foreground border-2 border-dashed border-muted rounded-lg m-4 cursor-pointer hover:border-primary/50 hover:bg-muted/30 transition-colors"
+              onDrop={handleDrop}
+              onDragOver={handleDragOver}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="h-10 w-10 mb-3 text-muted-foreground/50" />
+              <p className="font-medium">{t.parts.uploadHint}</p>
+              <p className="text-sm mt-1">{t.parts.uploadSub}</p>
             </div>
           ) : (
             <div className="overflow-auto max-h-[calc(100vh-320px)]">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[180px]">Part Name</TableHead>
-                    <TableHead className="w-[100px]">Cut Length</TableHead>
-                    <TableHead className="w-[80px]">Qty</TableHead>
-                    <TableHead className="w-[160px]">Machine</TableHead>
-                    <TableHead className="w-[280px]">Material</TableHead>
-                    <TableHead className="w-[180px]">Operations</TableHead>
-                    <TableHead className="w-[120px] text-right">Unit Cost</TableHead>
-                    <TableHead className="w-[120px] text-right">Total Cost</TableHead>
+                    <TableHead className="min-w-[200px]">{t.parts.part}</TableHead>
+                    <TableHead className="min-w-[180px]">{t.parts.materialMachine}</TableHead>
+                    <TableHead className="w-[60px]">{t.parts.qty}</TableHead>
+                    <TableHead className="min-w-[140px]">{t.parts.operations}</TableHead>
+                    <TableHead className="w-[100px] text-right">{t.parts.cost}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -516,6 +603,7 @@ export default function PartsPage() {
                       getMaterialSpec={getMaterialSpec}
                       operations={operations}
                       onUpdate={handleFileUpdate}
+                      onPreview={(f) => setPreviewFile(f)}
                     />
                   ))}
                 </TableBody>
@@ -536,6 +624,21 @@ export default function PartsPage() {
 
       {/* Edit Cost Panel */}
       <EditCostPanel open={showEditCost} onClose={() => setShowEditCost(false)} />
+
+      {/* Split Preview Dialog */}
+      <SplitPreviewDialog
+        open={!!pendingSplit}
+        pendingSplit={pendingSplit}
+        onConfirm={confirmSplit}
+        onCancel={cancelSplit}
+      />
+
+      {/* Part Detail Sheet */}
+      <PartDetailSheet
+        open={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+        file={previewFile}
+      />
     </div>
   );
 }

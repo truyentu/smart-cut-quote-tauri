@@ -24,6 +24,12 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@smart-cut/core": [
+        "../packages/core/src"
+      ],
+      "@smart-cut/core/*": [
+        "../packages/core/src/*"
       ]
     },
     "target": "ES2017"

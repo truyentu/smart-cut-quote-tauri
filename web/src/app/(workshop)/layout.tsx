@@ -7,14 +7,8 @@ import { useWorkshopStore } from '@/stores/workshopStore';
 import { supabase } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { LogOut } from 'lucide-react';
-
-const NAV_LINKS = [
-  { href: '/', label: 'Dashboard' },
-  { href: '/parts', label: 'Parts' },
-  { href: '/nesting', label: 'Nesting' },
-  { href: '/quotes', label: 'Quotes' },
-  { href: '/settings', label: 'Settings' },
-];
+import LanguageToggle from '@/components/LanguageToggle';
+import { useI18n } from '@/lib/i18n';
 
 export default function WorkshopLayout({ children }: { children: ReactNode }) {
   return (
@@ -32,6 +26,15 @@ export default function WorkshopLayout({ children }: { children: ReactNode }) {
 function NavBar() {
   const user = useAuthStore((s) => s.user);
   const currentWorkshop = useWorkshopStore((s) => s.currentWorkshop);
+  const { t } = useI18n();
+
+  const navLinks = [
+    { href: '/dashboard', label: t.nav.dashboard },
+    { href: '/parts', label: t.nav.parts },
+    { href: '/nesting', label: t.nav.nesting },
+    { href: '/quotes', label: t.nav.quotes },
+    { href: '/settings', label: t.nav.settings },
+  ];
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -41,10 +44,10 @@ function NavBar() {
     <nav className="border-b px-4 py-2">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <a href="/" className="font-bold">
+          <a href="/dashboard" className="font-bold">
             {currentWorkshop?.workshop_name || 'SmartCut'}
           </a>
-          {NAV_LINKS.map((link) => (
+          {navLinks.map((link) => (
             <a
               key={link.href}
               href={link.href}
@@ -54,7 +57,8 @@ function NavBar() {
             </a>
           ))}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <LanguageToggle />
           {user && (
             <>
               <span className="text-xs text-muted-foreground">

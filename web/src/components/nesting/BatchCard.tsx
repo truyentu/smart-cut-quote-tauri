@@ -1,0 +1,72 @@
+'use client';
+
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
+
+interface BatchCardProps {
+  batchKey: string;
+  materialGroup: string;
+  thickness: number;
+  utilization: number;
+  itemsPlaced: number;
+  isActive: boolean;
+  onClick: () => void;
+  svgString?: string;
+}
+
+export function BatchCard({
+  materialGroup,
+  thickness,
+  utilization,
+  itemsPlaced,
+  isActive,
+  onClick,
+  svgString,
+}: BatchCardProps) {
+  const utilizationPct = Math.round(utilization * 100);
+
+  return (
+    <Card
+      className={cn(
+        'w-[160px] h-[120px] shrink-0 cursor-pointer transition-all hover:shadow-md',
+        isActive
+          ? 'border-primary ring-2 ring-primary/30'
+          : 'border-border hover:border-muted-foreground/50'
+      )}
+      onClick={onClick}
+    >
+      <CardContent className="p-2 h-full flex flex-col">
+        {/* Material tag */}
+        <div className="text-[10px] font-medium truncate text-muted-foreground">
+          {materialGroup} {thickness}mm
+        </div>
+
+        {/* Mini SVG preview */}
+        <div className="flex-1 min-h-0 flex items-center justify-center my-1 bg-white rounded overflow-hidden">
+          {svgString ? (
+            <div
+              className="w-[120px] h-[60px] [&>svg]:w-full [&>svg]:h-full [&>svg]:object-contain"
+              dangerouslySetInnerHTML={{ __html: svgString }}
+            />
+          ) : (
+            <div className="text-[9px] text-muted-foreground">No preview</div>
+          )}
+        </div>
+
+        {/* Bottom row: utilization + items */}
+        <div className="flex items-center justify-between gap-1">
+          <Badge
+            variant={utilization > 0.8 ? 'default' : 'secondary'}
+            className="text-[9px] px-1 py-0"
+          >
+            {utilizationPct}%
+          </Badge>
+          <span className="text-[9px] text-muted-foreground">
+            {itemsPlaced} items
+          </span>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

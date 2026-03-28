@@ -16,6 +16,22 @@ const PUBLIC_PATHS = ['/login', '/register', '/api/orders', '/api/referral', '/a
 export async function middleware(request: NextRequest) {
   const response = NextResponse.next();
 
+  // DEV MODE: Skip auth entirely for local testing
+  if (process.env.NEXT_PUBLIC_DEV_SKIP_AUTH === 'true') {
+    const { pathname } = request.nextUrl;
+
+    // Redirect landing page to dashboard, customer quote page to parts
+    if (pathname === '/') {
+      return NextResponse.redirect(new URL('/dashboard', request.url));
+    }
+    if (pathname.startsWith('/quote')) {
+      return NextResponse.redirect(new URL('/parts', request.url));
+    }
+
+    response.headers.set('x-workshop-subdomain', 'demo');
+    return response;
+  }
+
   // Extract subdomain
   // Supports:
   // - xuong1.giaconglaser.vn -> xuong1

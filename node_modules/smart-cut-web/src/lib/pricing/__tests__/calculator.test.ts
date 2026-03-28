@@ -12,11 +12,13 @@ import {
   calculateOperationCost,
   calculatePartCost,
   calculateQuoteSummary,
-  type Material,
-  type Operation,
-  type PartPricingInput,
-  type PricingSettings,
 } from '../calculator';
+import type {
+  Material,
+  Operation,
+  PartPricingInput,
+  PricingSettings,
+} from '../types';
 
 // Test material: Thép CT3 3mm
 const TEST_MATERIAL: Material = {
@@ -107,11 +109,11 @@ describe('Pricing Calculator', () => {
       const operation: Operation = {
         id: 'op-001',
         name: 'Uốn cạnh',
-        type: 'per_unit',
-        pricePerUnit: 10000,
+        costType: 'per_unit',
+        cost: 10000,
       };
 
-      const cost = calculateOperationCost(operation, 1, 5);
+      const cost = calculateOperationCost(operation, { quantity: 5 });
 
       expect(cost).toBe(50000); // 10000 × 5
     });
@@ -120,13 +122,13 @@ describe('Pricing Calculator', () => {
       const operation: Operation = {
         id: 'op-002',
         name: 'Phủ sơn',
-        type: 'per_area',
-        pricePerM2: 50000,
+        costType: 'per_area',
+        cost: 50000,
       };
 
       // 200x200mm = 0.04 m², quantity 2
       const area = 200 * 200; // mm²
-      const cost = calculateOperationCost(operation, area, 2);
+      const cost = calculateOperationCost(operation, { quantity: 2, area });
 
       expect(cost).toBeCloseTo(4000, 0); // 0.04 × 50000 × 2
     });
@@ -135,12 +137,12 @@ describe('Pricing Calculator', () => {
       const operation: Operation = {
         id: 'op-003',
         name: 'Hàn',
-        type: 'per_length',
-        pricePerMeter: 5000,
+        costType: 'per_length',
+        cost: 5000,
       };
 
       // 500mm = 0.5m, quantity 3
-      const cost = calculateOperationCost(operation, undefined, 3, 500);
+      const cost = calculateOperationCost(operation, { quantity: 3, length: 500 });
 
       expect(cost).toBeCloseTo(7500, 0); // 0.5 × 5000 × 3
     });
@@ -149,12 +151,15 @@ describe('Pricing Calculator', () => {
       const operation: Operation = {
         id: 'op-004',
         name: 'Gia công đặc biệt',
-        type: 'time_based',
+        costType: 'time_based',
+        cost: 0,
         timeMinutes: 30,
-        hourlyRate: 120000,
       };
 
-      const cost = calculateOperationCost(operation, undefined, 1);
+      const cost = calculateOperationCost(operation, {
+        quantity: 1,
+        hourlyRate: 120000,
+      });
 
       expect(cost).toBe(60000); // (30/60) × 120000
     });
@@ -176,12 +181,12 @@ describe('Pricing Calculator', () => {
         operations: [],
       };
 
-      const cost = calculatePartCost(part, TEST_PRICING_SETTINGS, []);
+      const cost = calculatePartCost(part, []);
 
-      expect(cost.materialCost).toBeGreaterThan(0);
-      expect(cost.cuttingCost).toBeGreaterThan(0);
-      expect(cost.piercingCost).toBe(500); // 1 × 500
-      expect(cost.subtotal).toBeGreaterThan(0);
+      expect(cost.breakdown.material).toBeGreaterThan(0);
+      expect(cost.breakdown.cutting).toBeGreaterThan(0);
+      expect(cost.breakdown.piercing).toBe(500); // 1 × 500
+      expect(cost.breakdown.subtotal).toBeGreaterThan(0);
     });
 
     it('should apply material markup', () => {
@@ -196,10 +201,11 @@ describe('Pricing Calculator', () => {
         operations: [],
       };
 
-      const cost = calculatePartCost(part, TEST_PRICING_SETTINGS, []);
+      const cost = calculatePartCost(part, [], 15);
 
       // Material markup = materialCost × 15%
-      expect(cost.materialMarkup).toBeCloseTo(cost.materialCost * 0.15, 1);
+      // Note: The markup here is the priceMarkupPercentage applied to subtotal
+      expect(cost.breakdown.markup).toBeCloseTo(cost.breakdown.subtotal * 0.15, 1);
     });
 
     it('should apply price markup', () => {
@@ -214,10 +220,10 @@ describe('Pricing Calculator', () => {
         operations: [],
       };
 
-      const cost = calculatePartCost(part, TEST_PRICING_SETTINGS, []);
+      const cost = calculatePartCost(part, [], 20);
 
       // Price markup = subtotal × 20%
-      expect(cost.priceMarkup).toBeCloseTo(cost.subtotal * 0.2, 1);
+      expect(cost.breakdown.markup).toBeCloseTo(cost.breakdown.subtotal * 0.2, 1);
     });
   });
 
@@ -328,7 +334,7 @@ describe('Pricing Calculator', () => {
         pricingSettings: TEST_PRICING_SETTINGS,
       });
 
-      // Tax = (subtotal - discount + shipping) × taxRate
+      // Tax = (subtotal after markup - discount + shipping) × taxRate
       const taxBase =
         summary.subtotalAfterMarkup - summary.referralDiscount + summary.shipping;
       const expectedTax = taxBase * (TEST_PRICING_SETTINGS.taxRate / 100);

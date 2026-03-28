@@ -22,6 +22,12 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
+      // DEV MODE: Skip auth, go straight to app
+      if (process.env.NEXT_PUBLIC_DEV_SKIP_AUTH === 'true') {
+        router.push('/parts');
+        return;
+      }
+
       await signInWithEmail(email, password);
       router.push('/');
       router.refresh();

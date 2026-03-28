@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import type { Material, QuoteSummary } from '@/lib/pricing/types';
 import type { SparrowJson } from '@smart-cut/core';
 import type { Json } from '@/lib/supabase/types';
+import type { WebDxfAnalysisResult } from '@/lib/dxf/analyzeMultiPart';
 
 // ===== Types =====
 
@@ -39,6 +40,20 @@ export interface DxfFile {
   unitFabricationCost?: number;
   totalFabricationCost?: number;
   priceMarkup?: number;
+  // Multi-part DXF fields
+  isFromMultiPart?: boolean;
+  parentFileId?: string;
+  partIndex?: number;
+  partPolygon?: {
+    exterior: [number, number][];
+    holes: [number, number][][];
+    internalLines?: { start: [number, number]; end: [number, number] }[];
+    boundingBox: {
+      minX: number; minY: number;
+      maxX: number; maxY: number;
+      width: number; height: number;
+    };
+  };
 }
 
 export interface MaterialCostByType {
@@ -98,6 +113,15 @@ export type QuoteStage =
   | 'submit' // Step 5: Submit order
   | 'confirmation'; // Step 6: Order confirmed
 
+// ===== Pending Split =====
+
+export interface PendingSplit {
+  fileName: string;
+  content: string;
+  fileSize: number;
+  analysis: WebDxfAnalysisResult;
+}
+
 // ===== Store State =====
 
 interface QuoteState {
@@ -111,6 +135,9 @@ interface QuoteState {
   // Files
   files: DxfFile[];
   selectedMaterial: Material | null;
+
+  // Pending multi-part split (awaiting user confirmation)
+  pendingSplit: PendingSplit | null;
 
   // Nesting & Pricing
   nestingInput: SparrowJson | null; // Input to WASM
@@ -161,6 +188,11 @@ interface QuoteActions {
   setFileMaterial: (id: string, material: Material) => void;
   setFileQuantity: (id: string, quantity: number) => void;
 
+  // Multi-part split
+  setPendingSplit: (split: PendingSplit | null) => void;
+  confirmSplit: (quantities: number[]) => void;
+  cancelSplit: () => void;
+
   // Nesting & Pricing
   setNestingInput: (input: SparrowJson) => void;
   setNestingResult: (result: NestingResult) => void;
@@ -199,6 +231,7 @@ const initialState: QuoteState = {
   currentStage: 'upload',
   files: [],
   selectedMaterial: null,
+  pendingSplit: null,
   nestingInput: null,
   nestingResult: null,
   quoteSummary: null,
@@ -309,47 +342,65 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
     set({ isLoading: true });
 
     try {
-      const { extractDxfMetadata } = await import('@/lib/dxf/extractMetadata');
+      const { analyzeMultiPartDxf } = await import('@/lib/dxf/analyzeMultiPart');
 
-      const newFiles: DxfFile[] = await Promise.all(
-        Array.from(fileList).map(async (file) => {
-          const content = await file.text();
-          const id = `file-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const allNewFiles: DxfFile[] = [];
 
-          // Extract metadata (non-blocking — file still gets added if extraction fails)
+      for (const file of Array.from(fileList)) {
+        const content = await file.text();
+        const baseId = `file-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+        // Try multi-part analysis
+        let analysis = null;
+        try {
+          analysis = await analyzeMultiPartDxf(content);
+        } catch (err) {
+          console.warn('Multi-part analysis failed for', file.name, err);
+        }
+
+        if (analysis && analysis.isMultiPart && analysis.partCount > 1) {
+          // MULTI-PART DETECTED: Set pending split for user confirmation
+          set({
+            pendingSplit: {
+              fileName: file.name,
+              content,
+              fileSize: file.size,
+              analysis,
+            },
+            isLoading: false,
+          });
+          console.log(`Multi-part detected in ${file.name}: ${analysis.partCount} parts. Awaiting user confirmation.`);
+          return; // Stop processing further files, handle this one first
+        } else {
+          // SINGLE PART: existing flow + add partPolygon if available
           let metadata: DxfFile['metadata'] = undefined;
-          let status: DxfFile['status'] = 'completed';
-          let errorMessage: string | undefined;
-
           try {
-            const meta = await extractDxfMetadata(file.name, content);
-            if (meta) {
-              metadata = meta;
-            } else {
-              status = 'error';
-              errorMessage = 'Failed to parse DXF geometry';
-            }
-          } catch (err) {
-            console.warn(`Metadata extraction failed for ${file.name}:`, err);
-            // Don't block — file can still be used without metadata
-          }
+            const { extractDxfMetadata } = await import('@/lib/dxf/extractMetadata');
+            metadata = await extractDxfMetadata(file.name, content) || undefined;
+          } catch {}
 
-          return {
-            id,
+          const singlePart = analysis?.parts?.[0];
+          allNewFiles.push({
+            id: baseId,
             name: file.name,
             content,
             size: file.size,
             quantity: 1,
             material: null,
-            status,
-            errorMessage,
-            metadata,
-          };
-        })
-      );
+            status: metadata ? 'completed' : 'error',
+            metadata: metadata || undefined,
+            partPolygon: singlePart ? {
+              exterior: singlePart.exteriorPolygon,
+              holes: singlePart.holePolygons,
+              internalLines: singlePart.internalLines,
+              boundingBox: singlePart.boundingBox,
+            } : undefined,
+          });
+        }
+      }
 
       set((state) => ({
-        files: [...state.files, ...newFiles],
+        files: [...state.files, ...allNewFiles],
         isLoading: false,
       }));
     } catch (error: any) {
@@ -379,6 +430,81 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
     set((state) => ({
       files: state.files.map((f) => (f.id === id ? { ...f, quantity } : f)),
     })),
+
+  // Multi-part split
+  setPendingSplit: (split) => set({ pendingSplit: split }),
+
+  confirmSplit: (quantities) => {
+    const { pendingSplit } = get();
+    if (!pendingSplit) return;
+
+    const { fileName, content, fileSize, analysis } = pendingSplit;
+    const baseName = fileName.replace(/\.dxf$/i, '');
+    const baseId = `file-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const newFiles: DxfFile[] = analysis.parts.map((part, index) => {
+      const partNum = part.partIndex + 1;
+      const qty = quantities[index] ?? 1;
+      return {
+        id: `${baseId}-part${partNum}`,
+        name: `${baseName}_Part${partNum}.dxf`,
+        content,
+        size: fileSize,
+        quantity: qty,
+        material: null,
+        status: 'completed' as const,
+        isFromMultiPart: true,
+        parentFileId: baseId,
+        partIndex: part.partIndex,
+        partPolygon: {
+          exterior: part.exteriorPolygon,
+          holes: part.holePolygons,
+          internalLines: part.internalLines,
+          boundingBox: part.boundingBox,
+        },
+        metadata: {
+          cutLength: Math.round(part.estimatedCutLength * 100) / 100,
+          pierceCount: 1 + part.holeCount,
+          area: Math.round(part.boundingBox.width * part.boundingBox.height * 100) / 100,
+          boundingBox: {
+            width: Math.round(part.boundingBox.width * 100) / 100,
+            height: Math.round(part.boundingBox.height * 100) / 100,
+          },
+        },
+      };
+    });
+
+    set((state) => ({
+      files: [...state.files, ...newFiles],
+      pendingSplit: null,
+    }));
+    console.log(`Confirmed split: ${fileName} → ${newFiles.length} parts`);
+  },
+
+  cancelSplit: () => {
+    const { pendingSplit } = get();
+    if (!pendingSplit) return;
+
+    const { fileName, content, fileSize } = pendingSplit;
+    const baseId = `file-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    // Add as a single file (no split)
+    const singleFile: DxfFile = {
+      id: baseId,
+      name: fileName,
+      content,
+      size: fileSize,
+      quantity: 1,
+      material: null,
+      status: 'completed',
+    };
+
+    set((state) => ({
+      files: [...state.files, singleFile],
+      pendingSplit: null,
+    }));
+    console.log(`Cancelled split: ${fileName} added as single file`);
+  },
 
   // Nesting & Pricing
   setNestingInput: (input) => set({ nestingInput: input }),

@@ -16,6 +16,24 @@ export function WorkshopProvider({ children, subdomain }: Props) {
   const { setCurrentWorkshop, setWorkshops, setIsLoading: setWorkshopLoading } = useWorkshopStore();
 
   useEffect(() => {
+    // DEV MODE: Skip Supabase, use mock data
+    if (process.env.NEXT_PUBLIC_DEV_SKIP_AUTH === 'true') {
+      const mockWorkshop = {
+        workshop_id: 'dev-workshop-001',
+        workshop_name: 'Dev Workshop',
+        subdomain: 'demo',
+        role: 'owner' as const,
+        joined_at: new Date().toISOString(),
+      };
+      setUser({ id: 'dev-user-001', email: 'dev@smartcut.test' } as any);
+      setSession(null);
+      setWorkshops([mockWorkshop]);
+      setCurrentWorkshop(mockWorkshop);
+      setAuthLoading(false);
+      setWorkshopLoading(false);
+      return;
+    }
+
     // Get initial session
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);

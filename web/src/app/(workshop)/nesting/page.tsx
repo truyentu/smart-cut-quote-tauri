@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,8 +18,13 @@ import { useQuoteStore } from '@/stores/quoteStore';
 import { useWorkshopStore } from '@/stores/workshopStore';
 import { supabase } from '@/lib/supabase/client';
 import { Play, Save, Loader2, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { runNesting, initWasm } from '@/lib/wasm/nestingEngine';
 import type { DxfFileData, NestingConfig } from '@/lib/wasm/nestingEngine';
+import type { MaterialCostByType, NestingResult } from '@/stores/quoteStore';
+import { BatchCard } from '@/components/nesting/BatchCard';
+import { MultiBinViewer } from '@/components/nesting/MultiBinViewer';
+import type { Bin } from '@/components/nesting/MultiBinViewer';
 
 export default function NestingPage() {
   const files = useQuoteStore((s) => s.files);
@@ -28,6 +33,29 @@ export default function NestingPage() {
   const materialCostsByType = useQuoteStore((s) => s.materialCostsByType);
   const setMaterialCostsByType = useQuoteStore((s) => s.setMaterialCostsByType);
   const currentWorkshop = useWorkshopStore((s) => s.currentWorkshop);
+  const batchedNestingResults = useQuoteStore((s) => s.batchedNestingResults);
+
+  // Batch selection
+  const batchKeys = useMemo(
+    () => (batchedNestingResults ? Object.keys(batchedNestingResults) : []),
+    [batchedNestingResults]
+  );
+  const [selectedBatchKey, setSelectedBatchKey] = useState<string | null>(null);
+
+  // Determine which nesting result to display: selected batch or global
+  const activeResult: NestingResult | null = useMemo(() => {
+    if (selectedBatchKey && batchedNestingResults?.[selectedBatchKey]) {
+      return batchedNestingResults[selectedBatchKey];
+    }
+    return nestingResult;
+  }, [selectedBatchKey, batchedNestingResults, nestingResult]);
+
+  // Auto-select first batch when batchedNestingResults changes
+  useEffect(() => {
+    if (batchKeys.length > 0 && !selectedBatchKey) {
+      setSelectedBatchKey(batchKeys[0]);
+    }
+  }, [batchKeys, selectedBatchKey]);
 
   // Nesting parameters
   const [stripHeight, setStripHeight] = useState(6000);
@@ -38,9 +66,11 @@ export default function NestingPage() {
   // UI state
   const [isNesting, setIsNesting] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [applySuccess, setApplySuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasLibraryResult, setHasLibraryResult] = useState(false);
+
+  // Before/after cost comparison
+  const [previousCosts, setPreviousCosts] = useState<MaterialCostByType[]>([]);
 
   // Check if nesting result already loaded from Part Library
   useEffect(() => {
@@ -151,6 +181,9 @@ export default function NestingPage() {
     if (!nestingResult) return;
     setApplying(true);
 
+    // Capture current costs for before/after comparison
+    setPreviousCosts([...materialCostsByType]);
+
     try {
       // Load markup setting
       let materialMarkup = 0;
@@ -234,8 +267,7 @@ export default function NestingPage() {
       }
 
       setMaterialCostsByType(updatedCosts);
-      setApplySuccess(true);
-      setTimeout(() => setApplySuccess(false), 5000);
+      toast.success('Nesting result applied to quote successfully');
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Failed to apply nesting result';
@@ -247,12 +279,32 @@ export default function NestingPage() {
   };
 
   // Derive itemsPlaced from placements array
-  const itemsPlaced = nestingResult?.placements?.length ?? 0;
+  const itemsPlaced = activeResult?.placements?.length ?? 0;
 
   // Build SVG data URI from inline SVG string
-  const svgDataUrl = nestingResult?.svg
-    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(nestingResult.svg)}`
+  const svgDataUrl = activeResult?.svg
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(activeResult.svg)}`
     : null;
+
+  // Build multi-bin data if available
+  const multiBins: Bin[] | null = useMemo(() => {
+    if (!activeResult?.multiBinResult?.bins) return null;
+    return activeResult.multiBinResult.bins.map((bin) => ({
+      binIndex: bin.binIndex,
+      utilization: bin.utilization,
+      itemsPlaced: bin.placedItems?.length ?? 0,
+      width: bin.maxWidth,
+      height: bin.height,
+      svgString: undefined, // Per-bin SVG not yet generated
+    }));
+  }, [activeResult]);
+
+  // Helper to parse batchKey "MaterialGroup-Xmm" for cards
+  const parseBatchKey = (key: string) => {
+    const match = key.match(/^(.+)-(\d+(?:\.\d+)?)mm$/);
+    if (match) return { materialGroup: match[1], thickness: parseFloat(match[2]) };
+    return { materialGroup: key, thickness: 0 };
+  };
 
   return (
     <div className="flex gap-4 p-4 h-[calc(100vh-56px)]">
@@ -354,19 +406,37 @@ export default function NestingPage() {
               <CardTitle className="text-sm">Cost Impact</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              {/* Current material costs */}
+              {/* Current material costs with before/after comparison */}
               {materialCostsByType.length > 0 && (
                 <div className="space-y-1 p-2 bg-muted rounded text-xs">
-                  {materialCostsByType.map((mc, idx) => (
-                    <div key={idx} className="flex justify-between">
-                      <span>
-                        {mc.materialGroup} {mc.thickness}mm
-                      </span>
-                      <span className="font-mono">
-                        {mc.totalCost.toLocaleString('vi-VN')} ₫
-                      </span>
-                    </div>
-                  ))}
+                  {materialCostsByType.map((mc, idx) => {
+                    const prev = previousCosts.find(
+                      (p) =>
+                        p.materialGroup === mc.materialGroup &&
+                        p.thickness === mc.thickness
+                    );
+                    const delta = prev ? mc.totalCost - prev.totalCost : 0;
+                    return (
+                      <div key={idx} className="flex justify-between">
+                        <span>
+                          {mc.materialGroup} {mc.thickness}mm
+                        </span>
+                        <span
+                          className={`font-mono ${
+                            delta < 0
+                              ? 'text-green-600'
+                              : delta > 0
+                                ? 'text-red-600'
+                                : ''
+                          }`}
+                        >
+                          {mc.totalCost.toLocaleString('vi-VN')} ₫
+                          {delta !== 0 &&
+                            ` (${delta > 0 ? '+' : ''}${delta.toLocaleString('vi-VN')})`}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -387,14 +457,6 @@ export default function NestingPage() {
                   </>
                 )}
               </Button>
-
-              {applySuccess && (
-                <Alert>
-                  <AlertDescription className="text-xs">
-                    Nesting result applied to quote successfully
-                  </AlertDescription>
-                </Alert>
-              )}
             </CardContent>
           </Card>
         )}
@@ -409,47 +471,91 @@ export default function NestingPage() {
             </Alert>
           )}
 
-          {hasLibraryResult && nestingResult && (
+          {hasLibraryResult && activeResult && (
             <Alert className="mb-2">
               <AlertDescription className="text-sm">
                 Loaded from Part Library (
-                {(nestingResult.utilization * 100).toFixed(1)}% utilization).
+                {(activeResult.utilization * 100).toFixed(1)}% utilization).
                 You can recalculate with different parameters.
               </AlertDescription>
             </Alert>
           )}
 
-          {/* Utilization + Stats chips */}
-          {nestingResult && (
-            <div className="flex gap-2 mb-3 flex-wrap">
-              <Badge
-                variant={
-                  nestingResult.utilization > 0.8 ? 'default' : 'secondary'
-                }
-              >
-                Utilization: {(nestingResult.utilization * 100).toFixed(1)}%
-              </Badge>
-              <Badge variant="outline">Items: {itemsPlaced}</Badge>
-              <Badge variant="outline">
-                {nestingResult.stripWidth?.toFixed(0)} &times;{' '}
-                {nestingResult.stripHeight?.toFixed(0)} mm
-              </Badge>
+          {/* Batch Cards Row - only when multiple batches exist */}
+          {batchKeys.length > 1 && batchedNestingResults && (
+            <div className="mb-3">
+              <div className="text-xs text-muted-foreground mb-1.5">
+                Material Groups ({batchKeys.length})
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-2">
+                {batchKeys.map((key) => {
+                  const result = batchedNestingResults[key];
+                  const { materialGroup, thickness } = parseBatchKey(key);
+                  return (
+                    <BatchCard
+                      key={key}
+                      batchKey={key}
+                      materialGroup={materialGroup}
+                      thickness={thickness}
+                      utilization={result.utilization}
+                      itemsPlaced={result.placements?.length ?? 0}
+                      isActive={selectedBatchKey === key}
+                      onClick={() => setSelectedBatchKey(key)}
+                      svgString={result.svg}
+                    />
+                  );
+                })}
+              </div>
             </div>
           )}
 
-          {/* SVG Display */}
-          <div className="flex-1 border rounded bg-white flex items-center justify-center overflow-auto">
-            {svgDataUrl ? (
-              <img
-                src={svgDataUrl}
-                alt="Nesting visualization"
-                className="max-w-full max-h-full object-contain"
+          {/* Utilization + Stats chips */}
+          {activeResult && (
+            <div className="flex gap-2 mb-3 flex-wrap">
+              <Badge
+                variant={
+                  activeResult.utilization > 0.8 ? 'default' : 'secondary'
+                }
+              >
+                Utilization: {(activeResult.utilization * 100).toFixed(1)}%
+              </Badge>
+              <Badge variant="outline">Items: {itemsPlaced}</Badge>
+              <Badge variant="outline">
+                {activeResult.stripWidth?.toFixed(0)} &times;{' '}
+                {activeResult.stripHeight?.toFixed(0)} mm
+              </Badge>
+              {activeResult.multiBinResult && (
+                <Badge variant="outline">
+                  {activeResult.multiBinResult.totalSheets} sheet
+                  {activeResult.multiBinResult.totalSheets !== 1 ? 's' : ''}
+                </Badge>
+              )}
+            </div>
+          )}
+
+          {/* SVG Display — MultiBinViewer or single SVG */}
+          <div className="flex-1 min-h-0">
+            {multiBins && multiBins.length > 1 && activeResult?.multiBinResult ? (
+              <MultiBinViewer
+                bins={multiBins}
+                totalSheets={activeResult.multiBinResult.totalSheets}
+                overallUtilization={activeResult.multiBinResult.overallUtilization}
               />
             ) : (
-              <div className="text-muted-foreground text-sm text-center px-4">
-                {files.length === 0
-                  ? 'No parts uploaded. Go to Part Library first.'
-                  : 'Click "Run Nesting" or use "Calculate Quote" in Part Library to generate nesting visualization.'}
+              <div className="h-full border rounded bg-white flex items-center justify-center overflow-auto">
+                {svgDataUrl ? (
+                  <img
+                    src={svgDataUrl}
+                    alt="Nesting visualization"
+                    className="max-w-full max-h-full object-contain"
+                  />
+                ) : (
+                  <div className="text-muted-foreground text-sm text-center px-4">
+                    {files.length === 0
+                      ? 'No parts uploaded. Go to Part Library first.'
+                      : 'Click "Run Nesting" or use "Calculate Quote" in Part Library to generate nesting visualization.'}
+                  </div>
+                )}
               </div>
             )}
           </div>
