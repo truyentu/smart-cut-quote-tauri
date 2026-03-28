@@ -33,6 +33,7 @@ function NavBar() {
     { href: '/parts', label: t.nav.parts },
     { href: '/nesting', label: t.nav.nesting },
     { href: '/quotes', label: t.nav.quotes },
+    { href: '/clients', label: t.nav.clients },
     { href: '/settings', label: t.nav.settings },
   ];
 
