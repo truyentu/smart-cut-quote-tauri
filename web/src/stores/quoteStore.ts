@@ -9,6 +9,7 @@ import type { Material, QuoteSummary } from '@/lib/pricing/types';
 import type { SparrowJson } from '@smart-cut/core';
 import type { Json } from '@/lib/supabase/types';
 import type { WebDxfAnalysisResult } from '@/lib/dxf/analyzeMultiPart';
+import type { WorkshopClient } from '@/lib/types/client';
 
 // ===== Types =====
 
@@ -122,6 +123,15 @@ export interface PendingSplit {
   analysis: WebDxfAnalysisResult;
 }
 
+export interface SummaryAdjustments {
+  materialMarkup: number;    // % override
+  shipping: number;
+  taxRate: number;
+  showFabrication: boolean;
+  notes: string;
+  discount: number;
+}
+
 // ===== Store State =====
 
 interface QuoteState {
@@ -148,6 +158,12 @@ interface QuoteState {
   customerName: string;
   customerPhone: string;
   customerNotes: string;
+
+  // Client (from workshop_clients table)
+  client: WorkshopClient | null;
+
+  // Summary adjustments
+  summaryAdjustments: SummaryAdjustments | null;
 
   // Referral
   referralCode: string;
@@ -207,6 +223,15 @@ interface QuoteActions {
     notes?: string;
   }) => void;
 
+  // Client
+  setClient: (client: WorkshopClient | null) => void;
+
+  // Summary
+  setSummaryAdjustments: (adj: SummaryAdjustments | null) => void;
+
+  // Reset for new quote (clears everything including client)
+  resetForNewQuote: () => void;
+
   // Referral
   setReferralCode: (code: string) => void;
   validateReferralCode: (code: string, discount?: number) => void;
@@ -238,6 +263,8 @@ const initialState: QuoteState = {
   customerName: '',
   customerPhone: '',
   customerNotes: '',
+  client: null,
+  summaryAdjustments: null,
   referralCode: '',
   referralDiscount: 0,
   materialCostsByType: [],
@@ -521,6 +548,19 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
       customerNotes: info.notes || '',
     }),
 
+  // Client
+  setClient: (client) => set({ client }),
+
+  // Summary
+  setSummaryAdjustments: (adj) => set({ summaryAdjustments: adj }),
+
+  // Reset for new quote
+  resetForNewQuote: () => set({
+    ...initialState,
+    workshopSettings: get().workshopSettings,
+    workshopId: get().workshopId,
+  }),
+
   // Referral
   setReferralCode: (code) => set({ referralCode: code }),
 
@@ -609,8 +649,9 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
       if (rpcError) throw new Error(`Failed to generate quote number: ${rpcError.message}`);
 
       const quoteData = {
-        clientName: state.customerName || 'Walk-in',
-        clientPhone: state.customerPhone || '',
+        clientId: state.client?.row_id || null,
+        clientName: state.client?.company_name || state.customerName || 'Walk-in',
+        clientPhone: state.client?.phone || state.customerPhone || '',
         files: state.files.map((f) => ({
           id: f.id,
           name: f.name,
@@ -644,6 +685,7 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
         totalCost:
           state.files.reduce((sum, f) => sum + (f.totalFabricationCost || 0), 0) +
           state.materialCostsByType.reduce((sum, mc) => sum + (mc.totalCost || 0), 0),
+        summaryAdjustments: state.summaryAdjustments,
       };
 
       const { data: insertedQuote, error: insertError } = await supabase
