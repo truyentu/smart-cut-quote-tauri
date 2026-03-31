@@ -39,7 +39,11 @@ export default function QuotesPage() {
           .order('created_at', { ascending: false })
           .limit(50);
 
-        if (error) throw error;
+        if (error) {
+          console.warn('Could not load quotes:', error.message);
+          setQuotes([]);
+          return;
+        }
 
         setQuotes((data || []).map((q: any) => ({
           id: q.id,
@@ -50,7 +54,8 @@ export default function QuotesPage() {
           created_at: q.created_at,
         })));
       } catch (err) {
-        console.error('Failed to load quotes:', err);
+        console.warn('Could not load quotes:', err);
+        setQuotes([]);
       } finally {
         setLoading(false);
       }

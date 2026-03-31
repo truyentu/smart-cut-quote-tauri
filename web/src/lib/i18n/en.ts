@@ -53,6 +53,9 @@ const en = {
     materialMachine: 'Material / Machine',
     qty: 'Qty',
     operations: 'Operations',
+    operationNames: {
+      Bending: 'Bending',
+    } as Record<string, string>,
     cost: 'Cost',
     material: 'Material',
     grade: 'Grade',

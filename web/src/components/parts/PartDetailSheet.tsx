@@ -6,6 +6,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { useI18n } from '@/lib/i18n';
 import {
   Tabs,
   TabsContent,
@@ -47,6 +48,7 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 }
 
 export default function PartDetailSheet({ open, onClose, file }: PartDetailSheetProps) {
+  const { t } = useI18n();
   if (!file) return null;
 
   const meta = file.metadata;
@@ -202,7 +204,7 @@ export default function PartDetailSheet({ open, onClose, file }: PartDetailSheet
                 label="Operations"
                 value={
                   file.operations && file.operations.length > 0
-                    ? file.operations.join(', ')
+                    ? file.operations.map((op: string) => t.parts.operationNames[op] || op).join(', ')
                     : 'None'
                 }
               />

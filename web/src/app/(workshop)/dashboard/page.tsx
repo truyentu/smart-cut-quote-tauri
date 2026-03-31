@@ -36,7 +36,10 @@ export default function DashboardPage() {
   const [showNewQuote, setShowNewQuote] = useState(false);
 
   const loadQuotes = useCallback(async () => {
-    if (!currentWorkshop) return;
+    if (!currentWorkshop) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const { data, error } = await supabase
@@ -46,7 +49,12 @@ export default function DashboardPage() {
         .order('created_at', { ascending: false })
         .limit(50);
 
-      if (error) throw error;
+      if (error) {
+        // Silently handle - table may not exist in dev mode
+        console.warn('Could not load quotes:', error.message);
+        setQuotes([]);
+        return;
+      }
 
       setQuotes((data || []).map((q: any) => ({
         id: q.id,
@@ -57,7 +65,9 @@ export default function DashboardPage() {
         created_at: q.created_at,
       })));
     } catch (err) {
-      console.error('Failed to load quotes:', err);
+      // Network/connection errors - don't crash the page
+      console.warn('Could not load quotes:', err);
+      setQuotes([]);
     } finally {
       setLoading(false);
     }

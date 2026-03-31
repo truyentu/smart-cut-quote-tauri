@@ -5,6 +5,7 @@
  */
 
 import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Material, QuoteSummary } from '@/lib/pricing/types';
 import type { SparrowJson } from '@smart-cut/core';
 import type { Json } from '@/lib/supabase/types';
@@ -277,7 +278,9 @@ const initialState: QuoteState = {
 
 // ===== Create Store =====
 
-export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
+export const useQuoteStore = create<QuoteState & QuoteActions>()(
+  persist(
+    (set, get) => ({
   ...initialState,
 
   // Workshop
@@ -715,4 +718,23 @@ export const useQuoteStore = create<QuoteState & QuoteActions>((set, get) => ({
   // Utils
   setLoading: (loading) => set({ isLoading: loading }),
   setError: (error) => set({ error }),
-}));
+}),
+    {
+      name: 'smart-cut-quote',
+      storage: createJSONStorage(() => sessionStorage),
+      partialize: (state) => {
+        // Persist everything EXCEPT heavy blob data
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { nestingInput, pendingSplit, isLoading, error, ...rest } = state;
+        return {
+          ...rest,
+          // Keep files but strip DXF content to save space
+          files: state.files.map((f) => ({
+            ...f,
+            content: f.content, // Keep content - needed for re-nesting
+          })),
+        };
+      },
+    }
+  )
+);

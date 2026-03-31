@@ -92,11 +92,6 @@ export default function PartsPage() {
       ]);
       setOperations([
         { id: 'op-1', name: 'Bending', costType: 'per_unit', cost: 5000, timeMinutes: 2 },
-        { id: 'op-2', name: 'Welding', costType: 'per_length', cost: 15000 },
-        { id: 'op-3', name: 'Deburring', costType: 'per_unit', cost: 3000, timeMinutes: 1 },
-        { id: 'op-4', name: 'Painting', costType: 'per_area', cost: 50000 },
-        { id: 'op-5', name: 'Tapping', costType: 'per_count', cost: 2000 },
-        { id: 'op-6', name: 'Assembly', costType: 'time_based', cost: 0, timeMinutes: 30 },
       ]);
       setDataLoading(false);
       return;
@@ -259,7 +254,7 @@ export default function PartsPage() {
       >();
 
       for (const file of validFiles) {
-        const key = `${file.materialGroup}-${file.materialThickness}mm`;
+        const key = `${file.materialGroup}-${file.materialGrade || ''}-${file.materialThickness}mm`;
         if (!batches.has(key)) {
           batches.set(key, {
             materialGroup: file.materialGroup!,
@@ -272,6 +267,9 @@ export default function PartsPage() {
       }
 
       console.log(`Batching: ${batches.size} batch(es) from ${validFiles.length} files`);
+      for (const [key, batch] of batches) {
+        console.log(`  Batch "${key}": ${batch.files.length} files → [${batch.files.map(f => `${f.name}(qty:${f.quantity})`).join(', ')}]`);
+      }
 
       // 4. Initialize WASM
       await initWasm();
@@ -290,19 +288,28 @@ export default function PartsPage() {
             name: f.name,
             content: f.content,
             quantity: f.quantity,
+            partPolygon: f.partPolygon ? {
+              exterior: f.partPolygon.exterior,
+              holes: f.partPolygon.holes,
+            } : undefined,
           }));
+
+          console.log(`🔍 Batch "${batchKey}" sending ${dxfFiles.length} DXF files to WASM:`,
+            dxfFiles.map(f => ({ id: f.id, name: f.name, qty: f.quantity, contentLen: f.content?.length || 0, contentStart: f.content?.substring(0, 80) }))
+          );
 
           const config: NestingConfig = {
             stripWidth: 0,
             stripHeight,
             spacing: partSpacing,
-            timeLimitSecs: timeLimit,
-            mode: 'production',
+            timeLimitSecs: Math.min(timeLimit, 15), // Cap per-batch to 15s for fast quoting
+            mode: 'quick',
             useEarlyTermination: true,
             seed: 42,
           };
 
           const result = await runNesting(dxfFiles, config);
+          console.log(`✅ Batch "${batchKey}" result: ${result.placements.length} placements, ${(result.utilization * 100).toFixed(1)}% util, SVG length: ${result.svg?.length || 0}`);
           batchedResults[batchKey] = result;
 
           if (result.utilization > bestUtilization) {

@@ -268,7 +268,7 @@ export const PartRow = memo(function PartRow({
                 className="cursor-pointer text-[10px] px-1.5 py-0"
                 onClick={() => toggleOperation(op.name)}
               >
-                {op.name}
+                {t.parts.operationNames[op.name] || op.name}
               </Badge>
             );
           })}

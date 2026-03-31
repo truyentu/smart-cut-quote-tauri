@@ -169,6 +169,11 @@ export interface DxfFileData {
   name: string;
   content: string; // DXF file content
   quantity: number;
+  /** Pre-extracted polygon from multi-part split — bypasses DXF re-parsing */
+  partPolygon?: {
+    exterior: [number, number][];
+    holes: [number, number][][];
+  };
 }
 
 /**
@@ -193,12 +198,24 @@ export async function runNesting(
 
   console.log('🚀 Starting nesting with WASM...', {
     fileCount: files.length,
+    fileNames: files.map(f => f.name),
     config,
   });
 
   try {
     // Step 1: Convert DXF files to sparrow JSON format using @smart-cut/core
     const sparrowInput = await convertToSparrowFormat(files, config);
+
+    console.log('🔍 Sparrow input items count:', sparrowInput?.items?.length || 'N/A',
+      'from', files.length, 'DXF files');
+    if (sparrowInput?.items) {
+      console.log('🔍 Sparrow items detail:', sparrowInput.items.map((item: any) => ({
+        id: item.id,
+        qty: item.quantity,
+        filename: item.metadata?.filename,
+        pointCount: item.shape?.data?.length || item.shape?.exterior?.length || 0,
+      })));
+    }
 
     // Step 2: Prepare config for WASM
     const wasmConfig: Record<string, unknown> = {
@@ -285,26 +302,65 @@ export async function runNesting(
  * Uses the core DXF converter to extract geometry from DXF content
  */
 async function convertToSparrowFormat(files: DxfFileData[], config: NestingConfig) {
-  const { convertDxfToJson } = await import('@smart-cut/core');
+  // Separate files: those with pre-extracted polygons vs raw DXF
+  const preExtracted = files.filter(f => f.partPolygon?.exterior?.length);
+  const rawDxf = files.filter(f => !f.partPolygon?.exterior?.length);
 
-  // Prepare file inputs for core converter
-  const fileInputs = files.map(file => ({
-    name: file.id,
-    content: file.content,
-    quantity: file.quantity,
-  }));
+  let sparrowItems: any[] = [];
 
-  // Convert using core's DXF converter
-  const result = await convertDxfToJson(fileInputs, {
-    stripHeight: config.stripHeight,
-  });
-
-  if (!result.success || !result.json) {
-    const errorMessages = result.errors.map(e => `[${e.file}] ${e.stage}: ${e.message}`).join('; ');
-    throw new Error(`DXF conversion failed: ${errorMessages}`);
+  // 1. Build sparrow items directly from pre-extracted polygons (multi-part splits)
+  for (const file of preExtracted) {
+    const poly = file.partPolygon!;
+    sparrowItems.push({
+      id: sparrowItems.length,
+      demand: file.quantity,
+      dxf: file.id,
+      allowed_orientations: [0.0, 90.0, 180.0, 270.0],
+      shape: {
+        type: 'simple_polygon',
+        data: poly.exterior,
+      },
+    });
+    console.log(`  ✓ Pre-extracted polygon for "${file.name}": ${poly.exterior.length} points, qty=${file.quantity}`);
   }
 
-  return result.json;
+  // 2. Convert raw DXF files through the converter
+  if (rawDxf.length > 0) {
+    const { convertDxfToJson } = await import('@smart-cut/core');
+
+    const fileInputs = rawDxf.map(file => ({
+      name: file.id,
+      content: file.content,
+      quantity: file.quantity,
+    }));
+
+    const result = await convertDxfToJson(fileInputs, {
+      stripHeight: config.stripHeight,
+    });
+
+    if (result.success && result.json) {
+      // Re-number IDs to continue from pre-extracted items
+      for (const item of result.json.items) {
+        item.id = sparrowItems.length;
+        sparrowItems.push(item);
+      }
+    } else if (preExtracted.length === 0) {
+      // Only fail if we have no pre-extracted items either
+      const errorMessages = result.errors.map((e: any) => `[${e.file}] ${e.stage}: ${e.message}`).join('; ');
+      throw new Error(`DXF conversion failed: ${errorMessages}`);
+    }
+  }
+
+  if (sparrowItems.length === 0) {
+    throw new Error('No items to nest after conversion');
+  }
+
+  // Build final sparrow JSON
+  return {
+    name: 'dxf_conversion',
+    items: sparrowItems,
+    strip_height: config.stripHeight || 6000,
+  };
 }
 
 /**

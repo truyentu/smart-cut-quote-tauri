@@ -34,6 +34,7 @@ export default function NestingPage() {
   const setMaterialCostsByType = useQuoteStore((s) => s.setMaterialCostsByType);
   const currentWorkshop = useWorkshopStore((s) => s.currentWorkshop);
   const batchedNestingResults = useQuoteStore((s) => s.batchedNestingResults);
+  const setBatchedNestingResults = useQuoteStore((s) => s.setBatchedNestingResults);
 
   // Batch selection
   const batchKeys = useMemo(
@@ -80,7 +81,7 @@ export default function NestingPage() {
         `Nesting result loaded from Part Library: ${(nestingResult.utilization * 100).toFixed(1)}% utilization`
       );
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nestingResult]);
 
   // Load nesting settings from Supabase
   useEffect(() => {
@@ -118,7 +119,7 @@ export default function NestingPage() {
     loadSettings();
   }, [currentWorkshop]);
 
-  // Run nesting
+  // Run nesting - batched by material+thickness (same as Parts page)
   const handleRunNesting = async () => {
     setIsNesting(true);
     setError(null);
@@ -132,40 +133,87 @@ export default function NestingPage() {
       // Initialize WASM
       await initWasm();
 
-      // Prepare DXF file data
-      const dxfFiles: DxfFileData[] = validFiles.map((f) => ({
-        id: f.id,
-        name: f.name,
-        content: f.content,
-        quantity: f.quantity,
-      }));
+      // Group files by materialGroup + thickness
+      const batches = new Map<
+        string,
+        { materialGroup: string; grade: string; thickness: number; files: typeof validFiles }
+      >();
 
-      // Build nesting config from page parameters
-      const config: NestingConfig = {
-        stripWidth: 0,
-        stripHeight,
-        spacing: partSpacing,
-        timeLimitSecs: timeLimit,
-        mode: nestingMode,
-        useEarlyTermination: true,
-        seed: 42,
-      };
+      for (const file of validFiles) {
+        const matGroup = file.materialGroup || 'Unknown';
+        const matThickness = file.materialThickness || 0;
+        const matGrade = file.materialGrade || '';
+        const key = `${matGroup}-${matGrade}-${matThickness}mm`;
+        if (!batches.has(key)) {
+          batches.set(key, {
+            materialGroup: matGroup,
+            grade: matGrade,
+            thickness: matThickness,
+            files: [],
+          });
+        }
+        batches.get(key)!.files.push(file);
+      }
 
-      console.log('Running WASM nesting:', {
-        fileCount: dxfFiles.length,
-        config,
-      });
+      console.log(`Nesting: ${batches.size} batch(es) from ${validFiles.length} files`);
 
-      // Run nesting
-      const result = await runNesting(dxfFiles, config);
+      // Run nesting per batch
+      const newBatchedResults: Record<string, NestingResult> = {};
+      let bestBatchKey = '';
+      let bestUtilization = -1;
 
-      // Store result
-      setNestingResult(result);
-      setHasLibraryResult(false); // This is a fresh calculation, not from library
+      for (const [batchKey, batch] of batches) {
+        try {
+          console.log(`Nesting batch "${batchKey}": ${batch.files.length} files`);
 
-      console.log(
-        `Nesting completed: ${(result.utilization * 100).toFixed(1)}% utilization, ${result.computationTimeSecs.toFixed(1)}s`
-      );
+          const dxfFiles: DxfFileData[] = batch.files.map((f) => ({
+            id: f.id,
+            name: f.name,
+            content: f.content,
+            quantity: f.quantity,
+            partPolygon: f.partPolygon ? {
+              exterior: f.partPolygon.exterior,
+              holes: f.partPolygon.holes,
+            } : undefined,
+          }));
+
+          const config: NestingConfig = {
+            stripWidth: 0,
+            stripHeight,
+            spacing: partSpacing,
+            timeLimitSecs: timeLimit,
+            mode: nestingMode,
+            useEarlyTermination: true,
+            seed: 42,
+          };
+
+          const result = await runNesting(dxfFiles, config);
+          newBatchedResults[batchKey] = result;
+
+          if (result.utilization > bestUtilization) {
+            bestUtilization = result.utilization;
+            bestBatchKey = batchKey;
+          }
+
+          console.log(`Batch "${batchKey}": ${(result.utilization * 100).toFixed(1)}% utilization`);
+        } catch (err) {
+          console.error(`Batch "${batchKey}" failed:`, err);
+        }
+      }
+
+      if (Object.keys(newBatchedResults).length === 0) {
+        throw new Error('All nesting batches failed');
+      }
+
+      // Store results
+      setBatchedNestingResults(newBatchedResults);
+      if (bestBatchKey && newBatchedResults[bestBatchKey]) {
+        setNestingResult(newBatchedResults[bestBatchKey]);
+      }
+      setSelectedBatchKey(Object.keys(newBatchedResults)[0]);
+      setHasLibraryResult(false);
+
+      console.log(`Nesting complete: ${Object.keys(newBatchedResults).length} batches`);
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Nesting failed';
@@ -203,15 +251,17 @@ export default function NestingPage() {
       // Group files by material + thickness
       const materialGroups = new Map<
         string,
-        { materialGroup: string; thickness: number; files: typeof files }
+        { materialGroup: string; grade: string; thickness: number; files: typeof files }
       >();
       for (const file of files) {
         const matGroup = file.materialGroup || 'Unknown';
         const matThickness = file.materialThickness || 0;
-        const key = `${matGroup}-${matThickness}mm`;
+        const matGrade = file.materialGrade || '';
+        const key = `${matGroup}-${matGrade}-${matThickness}mm`;
         if (!materialGroups.has(key)) {
           materialGroups.set(key, {
             materialGroup: matGroup,
+            grade: matGrade,
             thickness: matThickness,
             files: [],
           });
@@ -243,6 +293,7 @@ export default function NestingPage() {
           const mat = materials?.find(
             (m) =>
               m.name === group.materialGroup &&
+              m.grade === group.grade &&
               m.thickness === group.thickness
           );
           if (!mat) continue;
@@ -299,11 +350,11 @@ export default function NestingPage() {
     }));
   }, [activeResult]);
 
-  // Helper to parse batchKey "MaterialGroup-Xmm" for cards
+  // Helper to parse batchKey "MaterialGroup-Grade-Xmm" for cards
   const parseBatchKey = (key: string) => {
-    const match = key.match(/^(.+)-(\d+(?:\.\d+)?)mm$/);
-    if (match) return { materialGroup: match[1], thickness: parseFloat(match[2]) };
-    return { materialGroup: key, thickness: 0 };
+    const match = key.match(/^(.+?)-(.+?)-(\d+(?:\.\d+)?)mm$/);
+    if (match) return { materialGroup: match[1], grade: match[2], thickness: parseFloat(match[3]) };
+    return { materialGroup: key, grade: '', thickness: 0 };
   };
 
   return (
@@ -490,12 +541,13 @@ export default function NestingPage() {
               <div className="flex gap-2 overflow-x-auto pb-2">
                 {batchKeys.map((key) => {
                   const result = batchedNestingResults[key];
-                  const { materialGroup, thickness } = parseBatchKey(key);
+                  const { materialGroup, grade, thickness } = parseBatchKey(key);
                   return (
                     <BatchCard
                       key={key}
                       batchKey={key}
                       materialGroup={materialGroup}
+                      grade={grade}
                       thickness={thickness}
                       utilization={result.utilization}
                       itemsPlaced={result.placements?.length ?? 0}

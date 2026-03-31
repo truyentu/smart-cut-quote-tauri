@@ -10,6 +10,9 @@ import { useWorkshopStore } from '@/stores/workshopStore';
 import { supabase } from '@/lib/supabase/client';
 import { Save, Loader2 } from 'lucide-react';
 
+const isDevMode = process.env.NEXT_PUBLIC_DEV_SKIP_AUTH === 'true';
+const DEV_SETTINGS_KEY = 'dev_workshop_settings';
+
 interface SettingsData {
   default_price_markup: number;
   default_material_markup: number;
@@ -40,6 +43,16 @@ export default function SettingsPage() {
 
     const loadSettings = async () => {
       try {
+        // DEV MODE: Load from localStorage instead of Supabase
+        if (isDevMode) {
+          const saved = localStorage.getItem(DEV_SETTINGS_KEY);
+          if (saved) {
+            setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(saved) });
+          }
+          setLoading(false);
+          return;
+        }
+
         const { data, error } = await supabase
           .from('workshop_settings')
           .select('key, value')
@@ -68,6 +81,15 @@ export default function SettingsPage() {
     setSaving(true);
 
     try {
+      // DEV MODE: Save to localStorage
+      if (isDevMode) {
+        localStorage.setItem(DEV_SETTINGS_KEY, JSON.stringify(settings));
+        setSaveSuccess(true);
+        setTimeout(() => setSaveSuccess(false), 3000);
+        setSaving(false);
+        return;
+      }
+
       const entries = Object.entries(settings).map(([key, value]) => ({
         workshop_id: currentWorkshop.workshop_id,
         key,

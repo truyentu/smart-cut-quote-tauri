@@ -55,6 +55,9 @@ const vi: Translations = {
     materialMachine: 'Vật liệu / Máy',
     qty: 'SL',
     operations: 'Công đoạn',
+    operationNames: {
+      Bending: 'Chấn',
+    } as Record<string, string>,
     cost: 'Giá',
     material: 'Vật liệu',
     grade: 'Mác',

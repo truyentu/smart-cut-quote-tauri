@@ -170,10 +170,10 @@ export default function SummaryPage() {
                     </TableCell>
                     <TableCell className="text-center">{f.quantity}</TableCell>
                     <TableCell className="text-right font-mono">
-                      {fmt(f.unitFabricationCost || 0)} \u20ab
+                      {fmt(f.unitFabricationCost || 0)} VND
                     </TableCell>
                     <TableCell className="text-right font-mono font-medium">
-                      {fmt(f.totalFabricationCost || 0)} \u20ab
+                      {fmt(f.totalFabricationCost || 0)} VND
                     </TableCell>
                   </TableRow>
                 ))}
@@ -191,19 +191,19 @@ export default function SummaryPage() {
             {/* Fabrication */}
             <div className="flex justify-between text-sm">
               <span>{t.summary.fabricationCost}</span>
-              <span className="font-mono">{fmt(totals.fabrication)} \u20ab</span>
+              <span className="font-mono">{fmt(totals.fabrication)} VND</span>
             </div>
 
             {/* Material */}
             <div className="flex justify-between text-sm">
               <span>{t.summary.materialCost}</span>
-              <span className="font-mono">{fmt(totals.material)} \u20ab</span>
+              <span className="font-mono">{fmt(totals.material)} VND</span>
             </div>
 
             <div className="border-t pt-2">
               <div className="flex justify-between text-sm font-medium">
                 <span>Subtotal</span>
-                <span className="font-mono">{fmt(totals.subtotal)} \u20ab</span>
+                <span className="font-mono">{fmt(totals.subtotal)} VND</span>
               </div>
             </div>
 
@@ -266,7 +266,7 @@ export default function SummaryPage() {
               <div className="flex justify-between items-center">
                 <span className="text-lg font-bold">{t.summary.grandTotal}</span>
                 <span className="text-xl font-bold font-mono text-primary">
-                  {fmt(totals.grandTotal)} \u20ab
+                  {fmt(totals.grandTotal)} VND
                 </span>
               </div>
             </div>
