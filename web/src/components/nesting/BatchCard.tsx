@@ -3,6 +3,7 @@
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { formatCurrencyCompact } from '@/lib/utils/formatCurrency';
 import { useMemo } from 'react';
 
 interface BatchCardProps {
@@ -15,6 +16,7 @@ interface BatchCardProps {
   isActive: boolean;
   onClick: () => void;
   svgString?: string;
+  materialCost?: number;
 }
 
 export function BatchCard({
@@ -26,6 +28,7 @@ export function BatchCard({
   isActive,
   onClick,
   svgString,
+  materialCost,
 }: BatchCardProps) {
   const utilizationPct = Math.round(utilization * 100);
 
@@ -38,7 +41,7 @@ export function BatchCard({
   return (
     <Card
       className={cn(
-        'w-[160px] h-[120px] shrink-0 cursor-pointer transition-all hover:shadow-md',
+        'w-[160px] h-[140px] shrink-0 cursor-pointer transition-all hover:shadow-md',
         isActive
           ? 'border-primary ring-2 ring-primary/30'
           : 'border-border hover:border-muted-foreground/50'
@@ -76,6 +79,13 @@ export function BatchCard({
             {itemsPlaced} items
           </span>
         </div>
+
+        {/* Material cost */}
+        {materialCost != null && materialCost > 0 && (
+          <div className="text-[9px] font-medium text-right text-orange-600 dark:text-orange-400">
+            {formatCurrencyCompact(materialCost)}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

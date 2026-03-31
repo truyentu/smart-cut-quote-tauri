@@ -532,16 +532,22 @@ export default function NestingPage() {
             </Alert>
           )}
 
-          {/* Batch Cards Row - only when multiple batches exist */}
+          {/* Batch Cards Grid - only when multiple batches exist */}
           {batchKeys.length > 1 && batchedNestingResults && (
             <div className="mb-3">
               <div className="text-xs text-muted-foreground mb-1.5">
                 Material Groups ({batchKeys.length})
               </div>
-              <div className="flex gap-2 overflow-x-auto pb-2">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
                 {batchKeys.map((key) => {
                   const result = batchedNestingResults[key];
                   const { materialGroup, grade, thickness } = parseBatchKey(key);
+                  const matCost = materialCostsByType.find(
+                    (mc) =>
+                      mc.materialGroup === materialGroup &&
+                      mc.grade === grade &&
+                      mc.thickness === thickness
+                  );
                   return (
                     <BatchCard
                       key={key}
@@ -554,6 +560,7 @@ export default function NestingPage() {
                       isActive={selectedBatchKey === key}
                       onClick={() => setSelectedBatchKey(key)}
                       svgString={result.svg}
+                      materialCost={matCost?.totalCost}
                     />
                   );
                 })}
