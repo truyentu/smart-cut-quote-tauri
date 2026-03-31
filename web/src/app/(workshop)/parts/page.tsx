@@ -37,6 +37,7 @@ interface MaterialRow {
   density?: number;
   cutting_speed?: number;
   pierce_cost?: number;
+  cut_price_per_meter?: number;
   is_active: boolean;
 }
 
@@ -366,10 +367,13 @@ export default function PartsPage() {
         );
         const cuttingSpeed = matSpec?.cutting_speed || 2000;
 
-        // Price per meter = hourly_rate / (cutting_speed * 60)
-        const cutPricePerMeter = hourlyRate > 0 && cuttingSpeed > 0
-          ? hourlyRate / (cuttingSpeed * 60)
-          : 0;
+        // Price per meter: 1) Machine-based calculation, 2) Material's cut_price_per_meter from DB
+        let cutPricePerMeter = 0;
+        if (hourlyRate > 0 && cuttingSpeed > 0) {
+          cutPricePerMeter = hourlyRate / (cuttingSpeed * 60);
+        } else if (matSpec?.cut_price_per_meter && matSpec.cut_price_per_meter > 0) {
+          cutPricePerMeter = matSpec.cut_price_per_meter;
+        }
 
         const cuttingCost = calculateCuttingCost(
           file.metadata.cutLength,
