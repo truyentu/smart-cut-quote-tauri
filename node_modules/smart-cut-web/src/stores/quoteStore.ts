@@ -207,7 +207,7 @@ interface QuoteActions {
 
   // Multi-part split
   setPendingSplit: (split: PendingSplit | null) => void;
-  confirmSplit: (quantities: number[]) => void;
+  confirmSplit: (quantities: number[], materials?: (Material | null)[]) => void;
   cancelSplit: () => void;
 
   // Nesting & Pricing
@@ -464,7 +464,7 @@ export const useQuoteStore = create<QuoteState & QuoteActions>()(
   // Multi-part split
   setPendingSplit: (split) => set({ pendingSplit: split }),
 
-  confirmSplit: (quantities) => {
+  confirmSplit: (quantities, materials) => {
     const { pendingSplit } = get();
     if (!pendingSplit) return;
 
@@ -475,13 +475,17 @@ export const useQuoteStore = create<QuoteState & QuoteActions>()(
     const newFiles: DxfFile[] = analysis.parts.map((part, index) => {
       const partNum = part.partIndex + 1;
       const qty = quantities[index] ?? 1;
+      const mat = materials?.[index] || null;
       return {
         id: `${baseId}-part${partNum}`,
         name: `${baseName}_Part${partNum}.dxf`,
         content,
         size: fileSize,
         quantity: qty,
-        material: null,
+        material: mat,
+        materialGroup: mat?.name || undefined,
+        materialGrade: mat?.grade || undefined,
+        materialThickness: mat?.thickness || undefined,
         status: 'completed' as const,
         isFromMultiPart: true,
         parentFileId: baseId,

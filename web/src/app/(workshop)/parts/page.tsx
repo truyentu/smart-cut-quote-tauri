@@ -183,6 +183,21 @@ export default function PartsPage() {
     e.stopPropagation();
   }, []);
 
+  // Convert MaterialRow[] to Material[] for SplitPreviewDialog
+  const materialsAsPricingType = useMemo((): Material[] => {
+    return materials.map((m) => ({
+      id: m.id,
+      name: m.name,
+      grade: m.grade,
+      thickness: m.thickness,
+      pricePerKg: m.price_per_kg || 0,
+      density: m.density || 7850,
+      cuttingSpeed: m.cutting_speed,
+      pierceCost: m.pierce_cost,
+      cutPricePerMeter: m.cut_price_per_meter,
+    }));
+  }, [materials]);
+
   // Material selector helpers
   const getMaterialGroups = useMemo(() => {
     return Array.from(new Set(materials.map((m) => m.name))).sort();
@@ -649,6 +664,7 @@ export default function PartsPage() {
       <SplitPreviewDialog
         open={!!pendingSplit}
         pendingSplit={pendingSplit}
+        materials={materialsAsPricingType}
         onConfirm={confirmSplit}
         onCancel={cancelSplit}
       />
