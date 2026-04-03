@@ -255,6 +255,45 @@ export default function PricingTab() {
           </Box>
         </Paper>
 
+        {/* Small Hole Surcharge */}
+        <Paper sx={{ p: 2 }}>
+          <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
+            {t.settings.smallHoleSurchargeSettings}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" gutterBottom>
+            {t.settings.smallHoleSurchargeDesc}
+          </Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 2, mt: 1 }}>
+            <TextField
+              label={t.settings.smallHoleThreshold}
+              type="number"
+              value={settings.small_hole_threshold}
+              onChange={handleChange('small_hole_threshold')}
+              helperText={t.settings.smallHoleThresholdHelper}
+              inputProps={{ min: 0, step: 1 }}
+              size="small"
+            />
+            <TextField
+              label={t.settings.freeSmallHolesCount}
+              type="number"
+              value={settings.free_small_holes}
+              onChange={handleChange('free_small_holes')}
+              helperText={t.settings.freeSmallHolesHelper}
+              inputProps={{ min: 0, step: 1 }}
+              size="small"
+            />
+            <TextField
+              label={t.settings.surchargePerHole}
+              type="number"
+              value={settings.small_hole_surcharge}
+              onChange={handleChange('small_hole_surcharge')}
+              helperText={t.settings.surchargePerHoleHelper}
+              inputProps={{ min: 0, step: 100 }}
+              size="small"
+            />
+          </Box>
+        </Paper>
+
         {/* Volume Discount Tiers */}
         <Paper sx={{ p: 2 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>

@@ -408,6 +408,15 @@ const vi: Translations = {
     saveSettings: 'Lưu cài đặt',
     defaultHourlyRate: 'Giá giờ máy mặc định',
     defaultHourlyRateHelper: 'Dùng khi chưa chọn máy (VNĐ/giờ)',
+    // Phụ phí lỗ nhỏ
+    smallHoleSurchargeSettings: 'Phụ phí lỗ nhỏ',
+    smallHoleSurchargeDesc: 'Phụ phí cho lỗ nhỏ gây hao mòn đầu cắt nhiều hơn',
+    smallHoleThreshold: 'Ngưỡng chu vi lỗ (mm)',
+    smallHoleThresholdHelper: 'Lỗ có chu vi dưới giá trị này được coi là "lỗ nhỏ" (~30mm ≈ Ø10mm)',
+    freeSmallHolesCount: 'Số lỗ nhỏ miễn phí (mỗi chi tiết)',
+    freeSmallHolesHelper: 'Số lỗ nhỏ được miễn phí trước khi tính phụ phí',
+    surchargePerHole: 'Phụ phí mỗi lỗ',
+    surchargePerHoleHelper: 'Chi phí cộng thêm cho mỗi lỗ nhỏ vượt số miễn phí',
     // Company tab
     companyInformation: 'Thông tin công ty',
     companyInfoPdfNote: 'Thông tin này sẽ hiển thị trên báo giá PDF',

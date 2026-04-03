@@ -406,6 +406,15 @@ const en = {
     saveSettings: 'Save Settings',
     defaultHourlyRate: 'Default Hourly Rate',
     defaultHourlyRateHelper: 'Used when no machine is selected (VNĐ/hour)',
+    // Small Hole Surcharge
+    smallHoleSurchargeSettings: 'Small Hole Surcharge',
+    smallHoleSurchargeDesc: 'Extra charge for small holes that cause more wear on cutting head',
+    smallHoleThreshold: 'Hole Perimeter Threshold (mm)',
+    smallHoleThresholdHelper: 'Holes with perimeter below this value are considered "small" (~30mm ≈ Ø10mm)',
+    freeSmallHolesCount: 'Free Small Holes (per part)',
+    freeSmallHolesHelper: 'Number of small holes included free before surcharge applies',
+    surchargePerHole: 'Surcharge per Hole',
+    surchargePerHoleHelper: 'Cost added per small hole exceeding the free count',
     // Company tab
     companyInformation: 'Company Information',
     companyInfoPdfNote: 'This information will appear on PDF quotes',
