@@ -215,6 +215,10 @@ const en = {
     selectGrade: 'Select Grade',
     selectThickness: 'Select Thickness',
     editDxf: 'Edit DXF in CAD Editor',
+    smallHoles: 'Small Holes',
+    smallHoleSurcharge: 'Small Hole Surcharge',
+    freeSmallHoles: 'free',
+    chargedHoles: 'charged',
   },
   nesting: {
     title: 'Nesting Optimization',

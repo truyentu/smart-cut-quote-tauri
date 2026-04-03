@@ -51,6 +51,9 @@ export async function getAppSettings(): Promise<AppSettings> {
     currency_code: settingsMap.get('currency_code') || 'VND',
     default_hourly_rate: parseFloat(settingsMap.get('default_hourly_rate') || '500000'),
     show_fabrication_in_quote: (settingsMap.get('show_fabrication_in_quote') || 'true') === 'true',
+    small_hole_threshold: parseFloat(settingsMap.get('small_hole_threshold') || '30'),
+    free_small_holes: parseInt(settingsMap.get('free_small_holes') || '5'),
+    small_hole_surcharge: parseFloat(settingsMap.get('small_hole_surcharge') || '2000'),
   };
 }
 
@@ -95,6 +98,15 @@ export async function updateAppSettings(settings: Partial<AppSettings>): Promise
   }
   if (settings.default_hourly_rate !== undefined) {
     updates.push(['default_hourly_rate', settings.default_hourly_rate.toString()]);
+  }
+  if (settings.small_hole_threshold !== undefined) {
+    updates.push(['small_hole_threshold', settings.small_hole_threshold.toString()]);
+  }
+  if (settings.free_small_holes !== undefined) {
+    updates.push(['free_small_holes', settings.free_small_holes.toString()]);
+  }
+  if (settings.small_hole_surcharge !== undefined) {
+    updates.push(['small_hole_surcharge', settings.small_hole_surcharge.toString()]);
   }
 
   for (const [key, value] of updates) {

@@ -217,6 +217,10 @@ const vi: Translations = {
     selectGrade: 'Chọn mác',
     selectThickness: 'Chọn độ dày',
     editDxf: 'Sửa DXF trong CAD Editor',
+    smallHoles: 'Lỗ nhỏ',
+    smallHoleSurcharge: 'Phụ phí lỗ nhỏ',
+    freeSmallHoles: 'miễn phí',
+    chargedHoles: 'tính phí',
   },
   nesting: {
     title: 'Tối ưu bố trí cắt',
