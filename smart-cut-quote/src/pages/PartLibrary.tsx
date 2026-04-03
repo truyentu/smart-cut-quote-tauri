@@ -748,6 +748,30 @@ export default function PartLibrary() {
       renderCell: renderOperationsCell,
     },
     {
+      field: 'smallHoleInfo',
+      headerName: t.partLibrary.smallHoles,
+      width: 100,
+      sortable: false,
+      renderCell: (params: GridRenderCellParams<DxfFile>) => {
+        const file = params.row;
+        const count = file.smallHoleCount || 0;
+        const charged = file.smallHoleChargedCount || 0;
+        if (count === 0) return <Typography variant="body2" color="text.secondary">—</Typography>;
+        return (
+          <Box>
+            <Typography variant="body2">
+              {count} {t.partLibrary.smallHoles.toLowerCase()}
+            </Typography>
+            {charged > 0 && (
+              <Typography variant="caption" color="warning.main">
+                +{charged} {t.partLibrary.chargedHoles}
+              </Typography>
+            )}
+          </Box>
+        );
+      },
+    },
+    {
       field: 'unitFabricationCost',
       headerName: t.partLibrary.unitFabCost,
       width: 120,
