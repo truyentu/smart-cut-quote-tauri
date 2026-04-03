@@ -212,6 +212,29 @@ export function calculatePiercingCost(
 }
 
 /**
+ * Calculate small hole surcharge
+ * Small holes (perimeter < threshold) cause extra wear on cutting head.
+ * First N holes are free, surcharge applied to excess.
+ */
+export function calculateSmallHoleSurcharge(
+  holeDetails: { perimeter: number }[] | undefined,
+  threshold: number,
+  freeCount: number,
+  surchargePerHole: number,
+  quantity: number
+): { surcharge: number; smallHoleCount: number; chargedCount: number } {
+  if (!holeDetails || holeDetails.length === 0) {
+    return { surcharge: 0, smallHoleCount: 0, chargedCount: 0 };
+  }
+
+  const smallHoleCount = holeDetails.filter(h => h.perimeter < threshold).length;
+  const chargedCount = Math.max(0, smallHoleCount - freeCount);
+  const surcharge = Math.round(chargedCount * surchargePerHole * quantity * 100) / 100;
+
+  return { surcharge, smallHoleCount, chargedCount };
+}
+
+/**
  * Calculate operation cost based on cost type
  */
 export function calculateOperationCost(
@@ -522,6 +545,7 @@ export default {
   calculateMaterialCostPerPart,
   calculateCuttingCost,
   calculatePiercingCost,
+  calculateSmallHoleSurcharge,
   calculateOperationCost,
   calculateOperationsCost,
   calculatePartCost,

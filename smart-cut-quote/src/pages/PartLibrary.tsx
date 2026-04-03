@@ -50,6 +50,7 @@ import {
   calculateMaterialCost,
   calculateCuttingCost,
   calculatePiercingCost,
+  calculateSmallHoleSurcharge,
   calculateOperationsCost,
   getSettings,
 } from '../services/pricingServiceV2';
@@ -259,6 +260,16 @@ export default function PartLibrary() {
                 file.quantity
               );
 
+              // Calculate small hole surcharge
+              const smallHoleResult = calculateSmallHoleSurcharge(
+                file.metadata?.holeDetails,
+                settings.small_hole_threshold,
+                settings.free_small_holes,
+                settings.small_hole_surcharge,
+                file.quantity
+              );
+              const smallHoleSurcharge = smallHoleResult.surcharge;
+
               // Calculate operations cost
               const fileOperations = file.operations || [];
               const hourlyRate = machine?.hourly_rate || settings.default_hourly_rate;
@@ -271,7 +282,7 @@ export default function PartLibrary() {
               });
 
               // Fabrication subtotal (NO material cost)
-              const fabricationSubtotal = cuttingCost + piercingCost + operationsCost;
+              const fabricationSubtotal = cuttingCost + piercingCost + operationsCost + smallHoleSurcharge;
 
               // Apply price markup to fabrication cost only
               const priceMarkupMultiplier = 1 + (file.priceMarkup || settings.default_price_markup) / 100;
@@ -284,7 +295,10 @@ export default function PartLibrary() {
               updateFile(file.id, {
                 unitFabricationCost: Math.round(unitFabricationCost * 100) / 100,
                 totalFabricationCost: Math.round(totalFabricationCost * 100) / 100,
-                preview: preview || undefined, // Store base64 thumbnail
+                smallHoleCount: smallHoleResult.smallHoleCount,
+                smallHoleChargedCount: smallHoleResult.chargedCount,
+                smallHoleSurcharge: smallHoleResult.surcharge,
+                preview: preview || undefined,
               });
             }
           }
