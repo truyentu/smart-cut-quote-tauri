@@ -19,7 +19,11 @@ export interface DxfFile {
     pierceCount: number;
     area: number;
     dimensions: { width: number; height: number };
+    holeDetails?: { perimeter: number }[];
   };
+  smallHoleCount?: number;
+  smallHoleChargedCount?: number;
+  smallHoleSurcharge?: number;
   // Part Library specific fields
   materialGroup?: string;
   materialGrade?: string;

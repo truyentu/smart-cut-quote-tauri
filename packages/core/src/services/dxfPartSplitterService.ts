@@ -617,6 +617,7 @@ export function createDxfFilesFromParts(
                 width: part.boundingBox.width,
                 height: part.boundingBox.height,
               },
+              holeDetails: getHoleDetails(part.holePolygons),
             }
           : undefined,
       },
@@ -664,6 +665,7 @@ export function createDxfFilesFromParts(
           width: part.boundingBox.width,
           height: part.boundingBox.height,
         },
+        holeDetails: getHoleDetails(part.holePolygons),
       },
     } as DxfFile;
   });
@@ -817,9 +819,18 @@ function estimatePartCutLength(part: DetectedPart): number {
 }
 
 /**
+ * Get hole details (perimeter) for each hole in a part
+ */
+function getHoleDetails(holes: PointTuple[][]): { perimeter: number }[] {
+  return holes.map(hole => ({
+    perimeter: Math.round(calculatePolygonPerimeter(hole) * 100) / 100,
+  }));
+}
+
+/**
  * Calculate polygon perimeter
  */
-function calculatePolygonPerimeter(polygon: PointTuple[]): number {
+export function calculatePolygonPerimeter(polygon: PointTuple[]): number {
   if (polygon.length < 2) return 0;
 
   let perimeter = 0;
