@@ -89,6 +89,8 @@ export interface DxfEllipseEntity extends DxfEntityBase {
 export interface DxfSplineEntity extends DxfEntityBase {
   type: 'SPLINE';
   degree?: number;
+  closed?: boolean; // Set by dxf-parser when DXF group code 70 bit 1 is set
+  flags?: number;   // Raw DXF group code 70 value (for reference)
   controlPoints?: Point2D[];
   fitPoints?: Point2D[];
 }
