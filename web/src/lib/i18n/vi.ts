@@ -184,6 +184,16 @@ const vi: Translations = {
     all: 'Tất cả',
     status: 'Trạng thái',
     actions: 'Thao tác',
+    materialTypes: {
+      'Stainless Steel': 'Inox',
+      'Mild Steel': 'Thép mềm',
+      'Aluminum': 'Nhôm',
+      'Copper': 'Đồng đỏ',
+      'Brass': 'Đồng thau',
+      'Galvanized Steel': 'Thép mạ kẽm',
+      'Carbon Steel': 'Thép carbon',
+      'Titanium': 'Titan',
+    } as Record<string, string>,
   },
   machines: {
     title: 'Máy móc',

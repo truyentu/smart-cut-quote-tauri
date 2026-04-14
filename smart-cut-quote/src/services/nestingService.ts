@@ -8,8 +8,9 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { readTextFile, writeTextFile, BaseDirectory } from '@tauri-apps/plugin-fs';
-import { convertMultipleDxf } from '../lib/dxf-converter';
+import { convertMultipleDxf, type ConvertDxfContentResult } from '../lib/dxf-converter';
 import { DxfFile, NestingResult as NestingResultType } from '../types/quote';
+import { injectHolesIntoSvg, buildExteriorMap } from '../lib/svgHoleInjector';
 
 // ============================================================================
 // Types
@@ -145,36 +146,53 @@ export async function runNestingWorkflow(
       allowed_orientations: number[];
       shape: {
         type: string;
-        data: number[][];
-        inner_contours?: number[][][];
+        data: number[][] | { outer: number[][]; inner: number[][][] };
       };
     }> = [];
+
+    // Track holes for SVG post-processing
+    const holesMap = new Map<number, [number, number][][]>();
 
     for (const file of splitPartFiles) {
       const exterior = file.partPolygon!.exterior;
       const holes = file.partPolygon!.holes || [];
 
-      const item: typeof splitItems[0] = {
-        id: splitItems.length,
+      let shape: typeof splitItems[0]['shape'];
+      if (holes.length > 0) {
+        shape = {
+          type: 'polygon',
+          data: {
+            outer: exterior,
+            inner: holes,
+          },
+        };
+      } else {
+        shape = {
+          type: 'simple_polygon',
+          data: exterior,
+        };
+      }
+
+      const itemId = splitItems.length;
+      const item = {
+        id: itemId,
         demand: file.quantity || 1,
         dxf: file.name,
         allowed_orientations: [0.0, 90.0, 180.0, 270.0],
-        shape: {
-          type: 'simple_polygon',
-          data: exterior,
-        },
+        shape,
       };
 
-      // Add holes if present
+      splitItems.push(item);
+
+      // Track holes for SVG post-processing
       if (holes.length > 0) {
-        item.shape.inner_contours = holes;
+        holesMap.set(itemId, holes as [number, number][][]);
       }
 
-      splitItems.push(item);
       console.log(`  Split part: ${file.name} (qty: ${file.quantity}, exterior: ${exterior.length} pts, holes: ${holes.length})`);
     }
 
-    let conversionResult: { success: boolean; jsonString?: string; errors: string[]; warnings: Array<{ file: string; message: string }>; stats?: { totalItems: number; totalPoints: number } } | null = null;
+    let conversionResult: ConvertDxfContentResult | null = null;
 
     // Convert regular files through DXF converter pipeline
     if (regularFiles.length > 0) {
@@ -256,6 +274,19 @@ export async function runNestingWorkflow(
       finalJsonString = conversionResult.jsonString;
     } else {
       throw new Error('No items to nest');
+    }
+
+    // Merge holes from converter result (regular files)
+    if (conversionResult?.holesMap) {
+      for (const [itemId, holes] of conversionResult.holesMap) {
+        // Regular file item IDs are re-numbered when merged with split items
+        const adjustedId = splitItems.length > 0 ? splitItems.length + itemId : itemId;
+        holesMap.set(adjustedId, holes as [number, number][][]);
+      }
+    }
+
+    if (holesMap.size > 0) {
+      console.log(`  Holes tracking: ${holesMap.size} items with holes`);
     }
 
     // DEBUG: Save the JSON for manual inspection
@@ -345,7 +376,23 @@ export async function runNestingWorkflow(
     // Create blob URL from SVG string if available
     let svgUrl: string | undefined;
     if (nestingOutput.svg_string) {
-      svgUrl = createSvgBlobUrl(nestingOutput.svg_string);
+      let svgString = nestingOutput.svg_string;
+
+      // Post-process: inject holes into SVG
+      if (holesMap.size > 0) {
+        console.log(`  Injecting holes for ${holesMap.size} items into SVG...`);
+        const exteriorMap = buildExteriorMap(finalJsonString);
+        svgString = injectHolesIntoSvg(
+          svgString,
+          holesMap,
+          resultData.placements,
+          exteriorMap
+        );
+        // Update svgString in result for persistence
+        resultData.svgString = svgString;
+      }
+
+      svgUrl = createSvgBlobUrl(svgString);
       console.log('  SVG blob URL created');
     }
 

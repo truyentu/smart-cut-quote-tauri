@@ -103,75 +103,82 @@ export default function PartThumbnail({
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
 
-    // Transform context
+    // Helper: map DXF point → canvas pixel (flip Y, scale, center)
+    const toCanvas = (x: number, y: number): [number, number] => [
+      padding + (x - minX) * scale,
+      padding + (maxY - y) * scale, // flip Y: DXF Y-up → canvas Y-down
+    ];
+
+    // Clear canvas
     ctx.save();
-    ctx.translate(size / 2, size / 2);
-    ctx.scale(scale, -scale); // Flip Y axis
-    ctx.translate(-centerX, -centerY);
 
     // Draw fill for exterior (with holes cut out)
     ctx.beginPath();
-
-    // Draw exterior (CCW for fill)
     if (exterior.length > 0) {
-      ctx.moveTo(exterior[0][0], exterior[0][1]);
+      const [sx, sy] = toCanvas(exterior[0][0], exterior[0][1]);
+      ctx.moveTo(sx, sy);
       for (let i = 1; i < exterior.length; i++) {
-        ctx.lineTo(exterior[i][0], exterior[i][1]);
+        const [cx, cy] = toCanvas(exterior[i][0], exterior[i][1]);
+        ctx.lineTo(cx, cy);
       }
       ctx.closePath();
     }
-
-    // Draw holes (CW to cut out)
     for (const hole of holes) {
       if (hole.length > 0) {
-        ctx.moveTo(hole[0][0], hole[0][1]);
+        const [sx, sy] = toCanvas(hole[0][0], hole[0][1]);
+        ctx.moveTo(sx, sy);
         for (let i = 1; i < hole.length; i++) {
-          ctx.lineTo(hole[i][0], hole[i][1]);
+          const [cx, cy] = toCanvas(hole[i][0], hole[i][1]);
+          ctx.lineTo(cx, cy);
         }
         ctx.closePath();
       }
     }
-
-    // Fill with light blue
     ctx.fillStyle = '#e3f2fd';
     ctx.fill('evenodd');
 
     // Draw exterior outline
     ctx.beginPath();
     if (exterior.length > 0) {
-      ctx.moveTo(exterior[0][0], exterior[0][1]);
+      const [sx, sy] = toCanvas(exterior[0][0], exterior[0][1]);
+      ctx.moveTo(sx, sy);
       for (let i = 1; i < exterior.length; i++) {
-        ctx.lineTo(exterior[i][0], exterior[i][1]);
+        const [cx, cy] = toCanvas(exterior[i][0], exterior[i][1]);
+        ctx.lineTo(cx, cy);
       }
       ctx.closePath();
     }
     ctx.strokeStyle = '#1976d2';
-    ctx.lineWidth = 1.5 / scale;
+    ctx.lineWidth = 1.5;
     ctx.stroke();
 
     // Draw hole outlines
     for (const hole of holes) {
       ctx.beginPath();
       if (hole.length > 0) {
-        ctx.moveTo(hole[0][0], hole[0][1]);
+        const [sx, sy] = toCanvas(hole[0][0], hole[0][1]);
+        ctx.moveTo(sx, sy);
         for (let i = 1; i < hole.length; i++) {
-          ctx.lineTo(hole[i][0], hole[i][1]);
+          const [cx, cy] = toCanvas(hole[i][0], hole[i][1]);
+          ctx.lineTo(cx, cy);
         }
         ctx.closePath();
       }
       ctx.strokeStyle = '#d32f2f';
-      ctx.lineWidth = 1 / scale;
+      ctx.lineWidth = 1;
       ctx.stroke();
     }
 
     // Draw internal lines (dashed orange)
     for (const line of internalLines) {
+      const [sx, sy] = toCanvas(line.start[0], line.start[1]);
+      const [ex, ey] = toCanvas(line.end[0], line.end[1]);
       ctx.beginPath();
-      ctx.moveTo(line.start[0], line.start[1]);
-      ctx.lineTo(line.end[0], line.end[1]);
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
       ctx.strokeStyle = '#FF9800';
-      ctx.lineWidth = 1 / scale;
-      ctx.setLineDash([3 / scale, 3 / scale]);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
       ctx.stroke();
       ctx.setLineDash([]);
     }

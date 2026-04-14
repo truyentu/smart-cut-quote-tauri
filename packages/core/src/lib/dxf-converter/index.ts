@@ -171,6 +171,8 @@ export interface ConvertDxfContentResult {
     totalItems: number;
     jsonSize: number;
   };
+  /** Map itemId → holes polygons, cho SVG post-processing */
+  holesMap?: Map<number, [number, number][][]>;
 }
 
 /**
@@ -238,7 +240,15 @@ export async function convertDxfContent(
 
   // Calculate stats
   const totalPoints = result.json.items.reduce(
-    (sum, item) => sum + item.shape.data.length,
+    (sum, item) => {
+      if (item.shape.type === 'simple_polygon') {
+        return sum + ((item.shape.data as [number, number][])?.length || 0);
+      } else if (item.shape.type === 'polygon') {
+        const data = item.shape.data as { outer: [number, number][]; inner: [number, number][][] };
+        return sum + (data.outer?.length || 0);
+      }
+      return sum;
+    },
     0
   );
   const jsonString = stringifySparrowJson(result.json);
@@ -254,6 +264,7 @@ export async function convertDxfContent(
       totalItems: result.json.items.length,
       jsonSize: jsonString.length,
     },
+    holesMap: result.holesMap,
   };
 }
 
@@ -307,7 +318,15 @@ export async function convertMultipleDxf(
 
   // Calculate stats
   const totalPoints = result.json.items.reduce(
-    (sum, item) => sum + item.shape.data.length,
+    (sum, item) => {
+      if (item.shape.type === 'simple_polygon') {
+        return sum + ((item.shape.data as [number, number][])?.length || 0);
+      } else if (item.shape.type === 'polygon') {
+        const data = item.shape.data as { outer: [number, number][]; inner: [number, number][][] };
+        return sum + (data.outer?.length || 0);
+      }
+      return sum;
+    },
     0
   );
   const jsonString = stringifySparrowJson(result.json);
@@ -323,6 +342,7 @@ export async function convertMultipleDxf(
       totalItems: result.json.items.length,
       jsonSize: jsonString.length,
     },
+    holesMap: result.holesMap,
   };
 }
 

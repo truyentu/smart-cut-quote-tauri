@@ -33,16 +33,24 @@ import {
 import PartThumbnail from '@/components/parts/PartThumbnail';
 import type { PendingSplit } from '@/stores/quoteStore';
 import type { Material } from '@/lib/pricing/types';
+import { useI18n } from '@/lib/i18n';
 
 // ===== Material Hierarchy Helper =====
+
+// Sentinel for materials with no grade (e.g. "Mild Steel" with grade='')
+// Shadcn SelectItem does not allow value="" so we use a placeholder
+const NO_GRADE = '__no_grade__';
+const toGradeKey = (grade: string) => grade || NO_GRADE;
+const fromGradeKey = (key: string) => (key === NO_GRADE ? '' : key);
 
 function buildMaterialHierarchy(materials: Material[]) {
   const groups = new Map<string, Map<string, number[]>>();
   for (const mat of materials) {
     if (!groups.has(mat.name)) groups.set(mat.name, new Map());
     const grades = groups.get(mat.name)!;
-    if (!grades.has(mat.grade)) grades.set(mat.grade, []);
-    const thicknesses = grades.get(mat.grade)!;
+    const gradeKey = toGradeKey(mat.grade);
+    if (!grades.has(gradeKey)) grades.set(gradeKey, []);
+    const thicknesses = grades.get(gradeKey)!;
     if (!thicknesses.includes(mat.thickness)) {
       thicknesses.push(mat.thickness);
       thicknesses.sort((a, b) => a - b);
@@ -59,17 +67,21 @@ function findMaterial(
 ): Material | null {
   return (
     materials.find(
-      (m) => m.name === group && m.grade === grade && m.thickness === thickness
+      (m) => m.name === group && m.grade === fromGradeKey(grade) && m.thickness === thickness
     ) || null
   );
 }
 
-function formatMaterialLabel(mat: Material | null): string {
-  if (!mat) return 'No material';
+function formatMaterialLabel(mat: Material | null, noMaterialText: string): string {
+  if (!mat) return noMaterialText;
   const parts = [mat.name];
   if (mat.grade) parts.push(mat.grade);
   parts.push(`${mat.thickness}mm`);
   return parts.join(' ');
+}
+
+function gradeDisplayLabel(gradeKey: string, defaultLabel: string = '(default)'): string {
+  return gradeKey === NO_GRADE ? defaultLabel : gradeKey;
 }
 
 // ===== Props =====
@@ -89,6 +101,7 @@ export default function SplitPreviewDialog({
   onConfirm,
   onCancel,
 }: SplitPreviewDialogProps) {
+  const { t } = useI18n();
   const [quantities, setQuantities] = useState<number[]>([]);
 
   // "Apply All" state
@@ -147,26 +160,50 @@ export default function SplitPreviewDialog({
     }
   }, [pendingSplit]);
 
-  // Reset grade/thickness when group changes (global)
+  // Reset grade/thickness when group changes (global); auto-select if only 1 grade
   useEffect(() => {
     setGlobalGrade('');
     setGlobalThickness('');
   }, [globalGroup]);
 
-  // Reset thickness when grade changes (global)
+  useEffect(() => {
+    if (globalGrades.length === 1) {
+      setGlobalGrade(globalGrades[0]);
+    }
+  }, [globalGrades]);
+
+  // Reset thickness when grade changes (global); auto-select if only 1 thickness
   useEffect(() => {
     setGlobalThickness('');
   }, [globalGrade]);
 
-  // Reset part grade/thickness when part group changes
+  useEffect(() => {
+    if (globalThicknesses.length === 1) {
+      setGlobalThickness(String(globalThicknesses[0]));
+    }
+  }, [globalThicknesses]);
+
+  // Reset part grade/thickness when part group changes; auto-select if only 1
   useEffect(() => {
     setPartGrade('');
     setPartThickness('');
   }, [partGroup]);
 
   useEffect(() => {
+    if (partGrades.length === 1) {
+      setPartGrade(partGrades[0]);
+    }
+  }, [partGrades]);
+
+  useEffect(() => {
     setPartThickness('');
   }, [partGrade]);
+
+  useEffect(() => {
+    if (partThicknesses_.length === 1) {
+      setPartThickness(String(partThicknesses_[0]));
+    }
+  }, [partThicknesses_]);
 
   if (!pendingSplit) return null;
 
@@ -212,7 +249,7 @@ export default function SplitPreviewDialog({
     const current = partMaterials[index];
     if (current) {
       setPartGroup(current.name);
-      setPartGrade(current.grade);
+      setPartGrade(toGradeKey(current.grade));
       setPartThickness(String(current.thickness));
     } else {
       setPartGroup('');
@@ -234,9 +271,9 @@ export default function SplitPreviewDialog({
     <Dialog open={open} onOpenChange={(isOpen: boolean) => !isOpen && onCancel()}>
       <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Multi-Part DXF Detected</DialogTitle>
+          <DialogTitle>{t.splitDialog.title}</DialogTitle>
           <DialogDescription>
-            {fileName} — {partCount} parts detected
+            {t.splitDialog.description.replace('{fileName}', fileName).replace('{count}', String(partCount))}
           </DialogDescription>
         </DialogHeader>
 
@@ -244,13 +281,13 @@ export default function SplitPreviewDialog({
         {hasMaterials && (
           <div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3">
             <span className="text-sm font-medium text-muted-foreground">
-              📦 Material (Apply All)
+              📦 {t.splitDialog.materialApplyAll}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {/* Group */}
               <Select value={globalGroup} onValueChange={setGlobalGroup}>
                 <SelectTrigger className="w-[140px] h-8 text-xs">
-                  <SelectValue placeholder="Material" />
+                  <SelectValue placeholder={t.parts.material} />
                 </SelectTrigger>
                 <SelectContent>
                   {groupNames.map((g) => (
@@ -268,12 +305,12 @@ export default function SplitPreviewDialog({
                 disabled={!globalGroup}
               >
                 <SelectTrigger className="w-[100px] h-8 text-xs">
-                  <SelectValue placeholder="Grade" />
+                  <SelectValue placeholder={t.parts.grade} />
                 </SelectTrigger>
                 <SelectContent>
                   {globalGrades.map((g) => (
                     <SelectItem key={g} value={g} className="text-xs">
-                      {g || '(default)'}
+                      {gradeDisplayLabel(g, t.splitDialog.defaultGrade)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -289,9 +326,9 @@ export default function SplitPreviewDialog({
                   <SelectValue placeholder="mm" />
                 </SelectTrigger>
                 <SelectContent>
-                  {globalThicknesses.map((t) => (
-                    <SelectItem key={t} value={String(t)} className="text-xs">
-                      {t}mm
+                  {globalThicknesses.map((th) => (
+                    <SelectItem key={th} value={String(th)} className="text-xs">
+                      {th}mm
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -304,7 +341,7 @@ export default function SplitPreviewDialog({
                 disabled={!canApplyAll}
                 onClick={handleApplyAll}
               >
-                Apply All
+                {t.splitDialog.applyAll}
               </Button>
             </div>
           </div>
@@ -335,7 +372,7 @@ export default function SplitPreviewDialog({
 
                 {/* Part label */}
                 <span className="text-sm font-medium">
-                  Part {part.partIndex + 1}
+                  {t.parts.part} {part.partIndex + 1}
                 </span>
 
                 {/* Dimensions */}
@@ -345,7 +382,7 @@ export default function SplitPreviewDialog({
 
                 {/* Quantity input */}
                 <div className="flex items-center gap-1.5">
-                  <label className="text-xs text-muted-foreground">Qty:</label>
+                  <label className="text-xs text-muted-foreground">{t.splitDialog.qty}:</label>
                   <Input
                     type="number"
                     min={1}
@@ -365,7 +402,7 @@ export default function SplitPreviewDialog({
                           : 'text-muted-foreground italic'
                       }`}
                     >
-                      {formatMaterialLabel(mat)}
+                      {formatMaterialLabel(mat, t.splitDialog.noMaterial)}
                     </span>
 
                     {isEditing ? (
@@ -373,7 +410,7 @@ export default function SplitPreviewDialog({
                         {/* Per-part Group */}
                         <Select value={partGroup} onValueChange={setPartGroup}>
                           <SelectTrigger className="h-7 text-xs w-full">
-                            <SelectValue placeholder="Material" />
+                            <SelectValue placeholder={t.parts.material} />
                           </SelectTrigger>
                           <SelectContent>
                             {groupNames.map((g) => (
@@ -391,12 +428,12 @@ export default function SplitPreviewDialog({
                           disabled={!partGroup}
                         >
                           <SelectTrigger className="h-7 text-xs w-full">
-                            <SelectValue placeholder="Grade" />
+                            <SelectValue placeholder={t.parts.grade} />
                           </SelectTrigger>
                           <SelectContent>
                             {partGrades.map((g) => (
                               <SelectItem key={g} value={g} className="text-xs">
-                                {g || '(default)'}
+                                {gradeDisplayLabel(g, t.splitDialog.defaultGrade)}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -412,13 +449,13 @@ export default function SplitPreviewDialog({
                             <SelectValue placeholder="mm" />
                           </SelectTrigger>
                           <SelectContent>
-                            {partThicknesses_.map((t) => (
+                            {partThicknesses_.map((th) => (
                               <SelectItem
-                                key={t}
-                                value={String(t)}
+                                key={th}
+                                value={String(th)}
                                 className="text-xs"
                               >
-                                {t}mm
+                                {th}mm
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -439,7 +476,7 @@ export default function SplitPreviewDialog({
                             className="h-6 text-xs flex-1"
                             onClick={() => setEditingPart(null)}
                           >
-                            Cancel
+                            {t.common.cancel}
                           </Button>
                         </div>
                       </div>
@@ -450,7 +487,7 @@ export default function SplitPreviewDialog({
                         className="h-6 text-xs text-muted-foreground"
                         onClick={() => handleStartEdit(index)}
                       >
-                        Change ▾
+                        {t.splitDialog.change} ▾
                       </Button>
                     )}
                   </div>
@@ -462,10 +499,10 @@ export default function SplitPreviewDialog({
 
         <DialogFooter className="gap-2 sm:gap-0">
           <Button variant="outline" onClick={onCancel}>
-            Keep as Single
+            {t.splitDialog.keepAsSingle}
           </Button>
           <Button onClick={handleConfirm}>
-            Confirm Split
+            {t.splitDialog.confirmSplit}
           </Button>
         </DialogFooter>
       </DialogContent>

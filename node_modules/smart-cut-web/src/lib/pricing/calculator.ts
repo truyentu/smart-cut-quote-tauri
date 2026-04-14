@@ -14,6 +14,7 @@ import type {
   PartCost,
   QuoteSummary,
   CalculationParams,
+  SmallHoleSettings,
 } from './types';
 
 /**
@@ -154,12 +155,36 @@ export function calculateOperationsCost(
 }
 
 /**
+ * Calculate small hole surcharge
+ * Small holes (perimeter below threshold) cause more wear on cutting head
+ * First N holes per part are free, rest get surcharge
+ */
+export function calculateSmallHoleSurcharge(
+  holeDetails: { perimeter: number }[] | undefined,
+  threshold: number,
+  freeCount: number,
+  surchargePerHole: number,
+  quantity: number
+): { surcharge: number; smallHoleCount: number; chargedCount: number } {
+  if (!holeDetails || holeDetails.length === 0 || threshold <= 0) {
+    return { surcharge: 0, smallHoleCount: 0, chargedCount: 0 };
+  }
+
+  const smallHoleCount = holeDetails.filter((h) => h.perimeter < threshold).length;
+  const chargedCount = Math.max(0, smallHoleCount - freeCount);
+  const surcharge = Math.round(chargedCount * surchargePerHole * quantity * 100) / 100;
+
+  return { surcharge, smallHoleCount, chargedCount };
+}
+
+/**
  * Calculate complete cost breakdown for a single part
  */
 export function calculatePartCost(
   part: PartPricingInput,
   allOperations: Operation[] = [],
-  priceMarkupPercentage: number = 20
+  priceMarkupPercentage: number = 20,
+  smallHoleSettings?: SmallHoleSettings
 ): PartCost {
   // 1. Material cost
   const materialCost = part.boundingBox
@@ -199,16 +224,27 @@ export function calculatePartCost(
       })
     : 0;
 
-  // 5. Subtotal (before markup)
-  const subtotal = materialCost + cuttingCost + piercingCost + operationsCost;
+  // 5. Small hole surcharge
+  const smallHoleResult = smallHoleSettings
+    ? calculateSmallHoleSurcharge(
+        part.holeDetails,
+        smallHoleSettings.threshold,
+        smallHoleSettings.freeCount,
+        smallHoleSettings.surchargePerHole,
+        part.quantity
+      )
+    : { surcharge: 0, smallHoleCount: 0, chargedCount: 0 };
 
-  // 6. Markup
+  // 6. Subtotal (before markup)
+  const subtotal = materialCost + cuttingCost + piercingCost + operationsCost + smallHoleResult.surcharge;
+
+  // 7. Markup
   const markup = (subtotal * priceMarkupPercentage) / 100;
 
-  // 7. Unit cost (after markup)
+  // 8. Unit cost (after markup)
   const unitCost = (subtotal + markup) / (part.quantity || 1);
 
-  // 8. Total cost
+  // 9. Total cost
   const totalCost = subtotal + markup;
 
   return {
@@ -219,6 +255,7 @@ export function calculatePartCost(
       cutting: cuttingCost,
       piercing: piercingCost,
       operations: operationsCost,
+      smallHoleSurcharge: smallHoleResult.surcharge,
       subtotal,
       markup,
       unitCost,
@@ -239,6 +276,7 @@ export function calculateQuoteSummary(
     allOperations = [],
     referralDiscountPercentage = 0,
     shipping = 0,
+    smallHoleSettings,
   } = params;
 
   // Calculate cost for each part
@@ -246,7 +284,8 @@ export function calculateQuoteSummary(
     calculatePartCost(
       part,
       allOperations,
-      pricingSettings.webMarkupPercentage
+      pricingSettings.webMarkupPercentage,
+      smallHoleSettings
     )
   );
 
@@ -267,13 +306,18 @@ export function calculateQuoteSummary(
     (sum, p) => sum + p.breakdown.operations,
     0
   );
+  const totalSmallHoleSurcharge = partCosts.reduce(
+    (sum, p) => sum + p.breakdown.smallHoleSurcharge,
+    0
+  );
 
   // Subtotal before markups
   const subtotal =
     totalMaterialCost +
     totalCuttingCost +
     totalPiercingCost +
-    totalOperationsCost;
+    totalOperationsCost +
+    totalSmallHoleSurcharge;
 
   // Material markup
   const materialMarkupAmount =
@@ -311,6 +355,7 @@ export function calculateQuoteSummary(
     totalCuttingCost: Math.round(totalCuttingCost * 100) / 100,
     totalPiercingCost: Math.round(totalPiercingCost * 100) / 100,
     totalOperationsCost: Math.round(totalOperationsCost * 100) / 100,
+    totalSmallHoleSurcharge: Math.round(totalSmallHoleSurcharge * 100) / 100,
     subtotal: Math.round(subtotal * 100) / 100,
     materialMarkupAmount: Math.round(materialMarkupAmount * 100) / 100,
     priceMarkupAmount: Math.round(priceMarkupAmount * 100) / 100,

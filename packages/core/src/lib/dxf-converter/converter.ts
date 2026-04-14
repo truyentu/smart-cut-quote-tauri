@@ -157,9 +157,11 @@ function filterTextGlyphEntities(
   let removedCount = 0;
 
   for (const entity of small) {
-    // Self-contained closed entities that are small = text glyphs → remove
+    // Small closed entities could be bolt holes inside a part — keep them.
+    // The containment analyzer will classify them as holes (inside exterior)
+    // or standalone parts (outside exterior, rejected later by MIN_PART_AREA_MM2).
     if (isClosedEntity(entity)) {
-      removedCount++;
+      result.push(entity);
       continue;
     }
 
@@ -320,12 +322,19 @@ export async function convertDxfToJson(
       });
 
       // Post-filter: remove contours that are too small to be real parts
-      // This catches remaining text glyph contours that survived entity-level filtering
-      // (e.g., text ARCs that connected with text LINEs to form tiny contours)
+      // But keep small single closed contours (CIRCLEs) — they could be bolt holes
+      // The containment analyzer will classify them as holes if inside an exterior
       const contours = rawContours.filter((contour) => {
         const bb = contour.boundingBox;
         const maxDim = Math.max(bb.width, bb.height);
         if (maxDim < MIN_REAL_PART_DIMENSION_MM) {
+          // Keep single closed entities (CIRCLE, closed POLYLINE) — potential holes
+          if (contour.single && contour.closed) {
+            console.log(
+              `  Keeping small closed contour: ${bb.width.toFixed(1)}x${bb.height.toFixed(1)}mm (potential hole)`
+            );
+            return true;
+          }
           console.log(
             `  Filtered out small contour: ${bb.width.toFixed(1)}x${bb.height.toFixed(1)}mm, ${contour.entities.length} entities (text glyph)`
           );
@@ -493,6 +502,15 @@ export async function convertDxfToJson(
     };
   }
 
+  // Extract holes map for SVG post-processing
+  // (jagua-rs v0.6.4 silently drops holes for items, so we need this for visual overlay)
+  const holesMap = new Map<number, PointTuple[][]>();
+  items.forEach((item) => {
+    if (item.shape.interiors && item.shape.interiors.length > 0) {
+      holesMap.set(item.id, item.shape.interiors);
+    }
+  });
+
   const json = formatSparrowJson(items, {
     stripHeight: config.stripHeight,
     problemName: config.problemName,
@@ -529,6 +547,7 @@ export async function convertDxfToJson(
       failedFiles: errors.length,
       totalItems: items.length,
     },
+    holesMap: holesMap.size > 0 ? holesMap : undefined,
   };
 }
 
@@ -840,7 +859,15 @@ export function getConversionStats(result: ConversionResult): {
     errorCount: result.errors.length,
     warningCount: result.warnings.length,
     totalPoints: result.json?.items.reduce(
-      (sum, item) => sum + item.shape.data.length,
+      (sum, item) => {
+        if (item.shape.type === 'simple_polygon') {
+          return sum + ((item.shape.data as PointTuple[])?.length || 0);
+        } else if (item.shape.type === 'polygon') {
+          const data = item.shape.data as { outer: PointTuple[]; inner: PointTuple[][] };
+          return sum + (data.outer?.length || 0);
+        }
+        return sum;
+      },
       0
     ),
     jsonSize: result.json ? JSON.stringify(result.json).length : 0,

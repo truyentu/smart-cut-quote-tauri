@@ -26,6 +26,7 @@ import type {
   PointTuple,
   SparrowJson,
   SparrowItem,
+  SparrowShape,
   NestingInputItem,
   JsonSizeInfo,
   JsonStats,
@@ -117,6 +118,36 @@ function cleanPolygonData(polygonData: PointTuple[]): PointTuple[] {
 }
 
 /**
+ * Clean hole polygon data - same cleaning as exterior but for inner contours
+ */
+function cleanHolePolygonData(polygonData: PointTuple[]): PointTuple[] {
+  let cleaned: PointTuple[] = polygonData.map((coord) => [
+    cleanCoordinate(coord[0]),
+    cleanCoordinate(coord[1]),
+  ]);
+
+  const tolerance = 0.01;
+  const withoutDuplicates: PointTuple[] = [];
+
+  for (let i = 0; i < cleaned.length; i++) {
+    const curr = cleaned[i];
+    if (withoutDuplicates.length > 0) {
+      const prev = withoutDuplicates[withoutDuplicates.length - 1];
+      const dist = Math.sqrt(
+        Math.pow(curr[0] - prev[0], 2) + Math.pow(curr[1] - prev[1], 2)
+      );
+      if (dist < tolerance) continue;
+    }
+    withoutDuplicates.push(curr);
+  }
+
+  cleaned = withoutDuplicates;
+
+  // Ensure CCW (jagua-rs normalizes all polygons to CCW internally)
+  return ensureCounterClockwise(cleaned);
+}
+
+/**
  * Format items into CORRECT sparroWASM JSON structure
  */
 export function formatSparrowJson(
@@ -132,19 +163,8 @@ export function formatSparrowJson(
 
   // Format items according to sparroWASM specification
   const formattedItems: SparrowItem[] = items.map((item) => {
-    // Get polygon data - use only exterior (simple polygons only)
-    const polygonData = item.shape.exterior || [];
-
-    // CRITICAL: Clean polygon data
-    const cleanedPolygonData = cleanPolygonData(polygonData);
-
-    // Check for holes and warn
+    const exteriorData = cleanPolygonData(item.shape.exterior || []);
     const hasHoles = item.shape.interiors && item.shape.interiors.length > 0;
-    if (hasHoles) {
-      console.warn(
-        `Item ${item.id}: Has ${item.shape.interiors.length} hole(s) - sparroWASM only supports simple polygons. Holes will be ignored.`
-      );
-    }
 
     // Convert allowed_rotations integers to allowed_orientations floats
     const orientations = (item.allowed_rotations || [0, 90, 180, 270]).map(
@@ -153,15 +173,36 @@ export function formatSparrowJson(
       }
     );
 
+    let shape: SparrowShape;
+    if (hasHoles) {
+      // jagua-rs "polygon" type — has holes (forward-compatible)
+      const innerData = item.shape.interiors!.map((hole) =>
+        cleanHolePolygonData(hole)
+      );
+      console.log(
+        `Item ${item.id}: Using "polygon" type with ${innerData.length} hole(s)`
+      );
+      shape = {
+        type: 'polygon' as const,
+        data: {
+          outer: exteriorData,
+          inner: innerData,
+        },
+      };
+    } else {
+      // jagua-rs "simple_polygon" type — no holes
+      shape = {
+        type: 'simple_polygon' as const,
+        data: exteriorData,
+      };
+    }
+
     return {
       id: item.id,
       demand: item.quantity || 1,
       dxf: item.metadata?.filename || `item_${item.id}.dxf`,
       allowed_orientations: orientations,
-      shape: {
-        type: 'simple_polygon' as const,
-        data: cleanedPolygonData,
-      },
+      shape,
     };
   });
 
@@ -215,20 +256,34 @@ function validateItem(item: SparrowItem, index: number): string[] {
     return errors;
   }
 
-  if (item.shape.type !== 'simple_polygon') {
-    errors.push(`Item ${index}: shape.type must be "simple_polygon"`);
-  }
-
-  if (!item.shape.data) {
-    errors.push(`Item ${index}: Missing "shape.data"`);
-  } else if (!Array.isArray(item.shape.data)) {
-    errors.push(`Item ${index}: "shape.data" must be an array`);
+  if (item.shape.type === 'simple_polygon') {
+    if (!item.shape.data) {
+      errors.push(`Item ${index}: Missing "shape.data"`);
+    } else if (!Array.isArray(item.shape.data)) {
+      errors.push(`Item ${index}: "shape.data" must be an array`);
+    } else {
+      const polygonErrors = validatePolygon(
+        item.shape.data as PointTuple[],
+        `Item ${index}.shape.data`
+      );
+      errors.push(...polygonErrors);
+    }
+  } else if (item.shape.type === 'polygon') {
+    const data = item.shape.data as { outer: PointTuple[]; inner: PointTuple[][] };
+    if (!data || !data.outer) {
+      errors.push(`Item ${index}: Missing "shape.data.outer"`);
+    } else {
+      const outerErrors = validatePolygon(data.outer, `Item ${index}.shape.data.outer`);
+      errors.push(...outerErrors);
+    }
+    if (data?.inner && Array.isArray(data.inner)) {
+      data.inner.forEach((hole: PointTuple[], holeIdx: number) => {
+        const holeErrors = validatePolygon(hole, `Item ${index}.shape.data.inner[${holeIdx}]`);
+        errors.push(...holeErrors);
+      });
+    }
   } else {
-    const polygonErrors = validatePolygon(
-      item.shape.data,
-      `Item ${index}.shape.data`
-    );
-    errors.push(...polygonErrors);
+    errors.push(`Item ${index}: shape.type must be "simple_polygon" or "polygon"`);
   }
 
   return errors;
@@ -386,7 +441,15 @@ export function getJsonStats(json: SparrowJson): JsonStats {
   const itemCount = json.items.length;
 
   const totalPoints = json.items.reduce((sum, item) => {
-    return sum + (item.shape.data?.length || 0);
+    if (item.shape.type === 'simple_polygon') {
+      return sum + ((item.shape.data as PointTuple[])?.length || 0);
+    } else if (item.shape.type === 'polygon') {
+      const data = item.shape.data as { outer: PointTuple[]; inner: PointTuple[][] };
+      const outerCount = data.outer?.length || 0;
+      const innerCount = (data.inner || []).reduce((s: number, h: PointTuple[]) => s + (h?.length || 0), 0);
+      return sum + outerCount + innerCount;
+    }
+    return sum;
   }, 0);
 
   const totalDemand = json.items.reduce((sum, item) => {

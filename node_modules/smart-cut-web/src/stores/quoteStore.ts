@@ -9,7 +9,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Material, QuoteSummary } from '@/lib/pricing/types';
 import type { SparrowJson } from '@smart-cut/core';
 import type { Json } from '@/lib/supabase/types';
-import type { WebDxfAnalysisResult } from '@/lib/dxf/analyzeMultiPart';
+import type { DxfAnalysisResult } from '@smart-cut/core/services/dxfPartSplitterService';
 import type { WorkshopClient } from '@/lib/types/client';
 
 // ===== Types =====
@@ -32,6 +32,7 @@ export interface DxfFile {
       width: number;
       height: number;
     };
+    holeDetails?: { perimeter: number }[];
   };
   // Part Library fields
   machine?: string;
@@ -84,6 +85,11 @@ export interface WorkshopSettings {
     discountPercentage: number;
     refereeDiscountPercentage: number;
   };
+  smallHole?: {
+    threshold: number;      // mm perimeter
+    freeCount: number;      // free holes per part
+    surchargePerHole: number; // cost per excess hole
+  };
 }
 
 export interface NestingResult {
@@ -121,7 +127,7 @@ export interface PendingSplit {
   fileName: string;
   content: string;
   fileSize: number;
-  analysis: WebDxfAnalysisResult;
+  analysis: DxfAnalysisResult;
 }
 
 export interface SummaryAdjustments {
@@ -322,6 +328,11 @@ export const useQuoteStore = create<QuoteState & QuoteActions>()(
           discountPercentage: data.workshop.settings?.referral?.discountPercentage || 0,
           refereeDiscountPercentage: data.workshop.settings?.referral?.refereeDiscountPercentage || 0,
         },
+        smallHole: data.workshop.settings?.smallHole ? {
+          threshold: data.workshop.settings.smallHole.threshold || 30,
+          freeCount: data.workshop.settings.smallHole.freeCount || 2,
+          surchargePerHole: data.workshop.settings.smallHole.surchargePerHole || 5000,
+        } : undefined,
       };
 
       set({ workshopSettings: settings, workshopId: data.workshop.id, isLoading: false });
@@ -372,7 +383,7 @@ export const useQuoteStore = create<QuoteState & QuoteActions>()(
     set({ isLoading: true });
 
     try {
-      const { analyzeMultiPartDxf } = await import('@/lib/dxf/analyzeMultiPart');
+      const { analyzeDxfContentForParts, createDxfFilesFromParts } = await import('@smart-cut/core/services/dxfPartSplitterService');
 
       const allNewFiles: DxfFile[] = [];
 
@@ -380,10 +391,21 @@ export const useQuoteStore = create<QuoteState & QuoteActions>()(
         const content = await file.text();
         const baseId = `file-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-        // Try multi-part analysis
+        // Try multi-part analysis using same logic as desktop app
         let analysis = null;
         try {
-          analysis = await analyzeMultiPartDxf(content);
+          analysis = await analyzeDxfContentForParts(content, file.name);
+          console.log(`[DEBUG] analyzeDxfContentForParts for ${file.name}:`, JSON.stringify({
+            isMultiPart: analysis?.isMultiPart,
+            partCount: analysis?.partCount,
+            partsLength: analysis?.parts?.length,
+            hasOpenContours: analysis?.hasOpenContours,
+            warnings: analysis?.warnings,
+            part0HasExterior: !!analysis?.parts?.[0]?.exteriorPolygon,
+            part0ExteriorLen: analysis?.parts?.[0]?.exteriorPolygon?.length,
+            part0Holes: analysis?.parts?.[0]?.holePolygons?.length,
+            part0BBox: analysis?.parts?.[0]?.boundingBox,
+          }, null, 2));
         } catch (err) {
           console.warn('Multi-part analysis failed for', file.name, err);
         }
@@ -504,6 +526,24 @@ export const useQuoteStore = create<QuoteState & QuoteActions>()(
             width: Math.round(part.boundingBox.width * 100) / 100,
             height: Math.round(part.boundingBox.height * 100) / 100,
           },
+          holeDetails: part.holePolygons.map((hole) => {
+            let perimeter = 0;
+            for (let i = 0; i < hole.length - 1; i++) {
+              const [x1, y1] = hole[i];
+              const [x2, y2] = hole[i + 1];
+              perimeter += Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+            }
+            if (hole.length >= 2) {
+              const first = hole[0];
+              const last = hole[hole.length - 1];
+              const dx = last[0] - first[0];
+              const dy = last[1] - first[1];
+              if (Math.sqrt(dx * dx + dy * dy) > 0.01) {
+                perimeter += Math.sqrt(dx * dx + dy * dy);
+              }
+            }
+            return { perimeter: Math.round(perimeter * 100) / 100 };
+          }),
         },
       };
     });

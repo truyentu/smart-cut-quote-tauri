@@ -13,6 +13,7 @@ export interface DxfMetadata {
     width: number;        // mm
     height: number;       // mm
   };
+  holeDetails?: { perimeter: number }[];
 }
 
 /**
@@ -42,10 +43,17 @@ export async function extractDxfMetadata(
     // Calculate cut length from polygon perimeters
     let totalCutLength = 0;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const holeDetails: { perimeter: number }[] = [];
 
-    for (const item of items) {
-      const points = item.shape?.data || [];
-      totalCutLength += calculatePerimeter(points);
+    for (let i = 0; i < items.length; i++) {
+      const points = items[i].shape?.data || [];
+      const perimeter = calculatePerimeter(points);
+      totalCutLength += perimeter;
+
+      // First item is the exterior, subsequent items are holes (inner contours)
+      if (i > 0) {
+        holeDetails.push({ perimeter: Math.round(perimeter * 100) / 100 });
+      }
 
       // Track bounding box across all items
       for (const [x, y] of points) {
@@ -67,6 +75,7 @@ export async function extractDxfMetadata(
         width: Math.round(width * 100) / 100,
         height: Math.round(height * 100) / 100,
       },
+      holeDetails: holeDetails.length > 0 ? holeDetails : undefined,
     };
   } catch (error) {
     console.error(`Failed to extract metadata from ${filename}:`, error);

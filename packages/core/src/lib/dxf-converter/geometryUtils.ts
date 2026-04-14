@@ -26,9 +26,17 @@ export function arcToPoints(
   const startAngle = arc.startAngle;
   const endAngle = arc.endAngle;
 
-  // Handle angle wrap-around (e.g., 350° to 10°)
   let totalAngle = endAngle - startAngle;
-  if (totalAngle < 0) totalAngle += 2 * Math.PI;
+
+  if (arc.reversed) {
+    // Reversed arc: sweep clockwise (short way, negative angle)
+    // After reverseEntity() swaps start/end, totalAngle is negative for original CCW arcs.
+    // We need to keep it negative (CW sweep) — do NOT add 2π.
+    if (totalAngle > 0) totalAngle -= 2 * Math.PI;
+  } else {
+    // Normal arc: sweep counter-clockwise (short way, positive angle)
+    if (totalAngle < 0) totalAngle += 2 * Math.PI;
+  }
 
   const angleStep = totalAngle / segments;
 

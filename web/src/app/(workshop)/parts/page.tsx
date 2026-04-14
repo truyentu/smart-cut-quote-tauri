@@ -72,28 +72,33 @@ export default function PartsPage() {
 
   // Load materials, machines, operations from Supabase via PostgREST
   useEffect(() => {
-    // DEV MODE: Use mock data
+    // DEV MODE: Load from localStorage (saved by Settings pages)
     if (process.env.NEXT_PUBLIC_DEV_SKIP_AUTH === 'true') {
-      setMaterials([
-        { id: 'mat-1', name: 'Stainless Steel', grade: '304', thickness: 1.5, price_per_kg: 85000, density: 7930, cutting_speed: 3500, pierce_cost: 500, is_active: true },
-        { id: 'mat-2', name: 'Stainless Steel', grade: '304', thickness: 2.0, price_per_kg: 85000, density: 7930, cutting_speed: 3000, pierce_cost: 600, is_active: true },
-        { id: 'mat-3', name: 'Stainless Steel', grade: '304', thickness: 3.0, price_per_kg: 85000, density: 7930, cutting_speed: 2000, pierce_cost: 800, is_active: true },
-        { id: 'mat-4', name: 'Stainless Steel', grade: '201', thickness: 1.5, price_per_kg: 55000, density: 7930, cutting_speed: 3500, pierce_cost: 500, is_active: true },
-        { id: 'mat-5', name: 'Mild Steel', grade: '', thickness: 1.6, price_per_kg: 18000, density: 7850, cutting_speed: 4000, pierce_cost: 400, is_active: true },
-        { id: 'mat-6', name: 'Mild Steel', grade: '', thickness: 3.0, price_per_kg: 18000, density: 7850, cutting_speed: 2500, pierce_cost: 600, is_active: true },
-        { id: 'mat-7', name: 'Mild Steel', grade: '', thickness: 5.0, price_per_kg: 18000, density: 7850, cutting_speed: 1500, pierce_cost: 1000, is_active: true },
-        { id: 'mat-8', name: 'Aluminum', grade: '6061', thickness: 2.0, price_per_kg: 75000, density: 2710, cutting_speed: 5000, pierce_cost: 300, is_active: true },
-        { id: 'mat-9', name: 'Aluminum', grade: '5052', thickness: 3.0, price_per_kg: 70000, density: 2680, cutting_speed: 4000, pierce_cost: 400, is_active: true },
-      ]);
-      setMachines([
-        { id: 'mach-1', name: 'Fiber Laser 3kW', hourlyRate: 800000 },
-        { id: 'mach-2', name: 'Fiber Laser 6kW', hourlyRate: 1200000 },
-        { id: 'mach-3', name: 'CO2 Laser', hourlyRate: 500000 },
-        { id: 'mach-4', name: 'Plasma CNC', hourlyRate: 350000 },
-      ]);
-      setOperations([
-        { id: 'op-1', name: 'Bending', costType: 'per_unit', cost: 5000, timeMinutes: 2 },
-      ]);
+      const savedMats = localStorage.getItem('dev_materials');
+      const savedMachs = localStorage.getItem('dev_machines');
+      const savedOps = localStorage.getItem('dev_operations');
+
+      setMaterials(savedMats ? JSON.parse(savedMats) : []);
+      setMachines(
+        savedMachs
+          ? JSON.parse(savedMachs).map((m: Record<string, unknown>) => ({
+              id: String(m.id ?? ''),
+              name: String(m.name ?? ''),
+              hourlyRate: Number(m.hourly_rate ?? m.hourlyRate ?? 0),
+            }))
+          : []
+      );
+      setOperations(
+        savedOps
+          ? JSON.parse(savedOps).map((o: Record<string, unknown>) => ({
+              id: String(o.id ?? ''),
+              name: String(o.name ?? ''),
+              costType: String(o.cost_type ?? o.costType ?? 'per_unit'),
+              cost: Number(o.cost ?? 0),
+              timeMinutes: Number(o.time_minutes ?? o.timeMinutes ?? 0),
+            }))
+          : []
+      );
       setDataLoading(false);
       return;
     }
@@ -136,7 +141,7 @@ export default function PartsPage() {
             id: String(m.id ?? ''),
             name: String(m.name ?? ''),
             hourlyRate: Number(m.hourly_rate ?? 0),
-            maxThickness: m.max_thickness != null ? Number(m.max_thickness) : undefined,
+            maxThickness: m.max_sheet_width != null ? Number(m.max_sheet_width) : undefined,
           }))
         );
         setOperations(
@@ -242,12 +247,22 @@ export default function PartsPage() {
         throw new Error('No valid files with material assigned. Please assign materials first.');
       }
 
-      // 2. Load nesting settings from workshop_settings
+      // 2. Load nesting settings from workshop_settings (Supabase or localStorage in dev mode)
       let stripHeight = 6000;
       let partSpacing = 5;
       let timeLimit = 60;
 
-      if (currentWorkshop) {
+      const isDevMode = process.env.NEXT_PUBLIC_DEV_SKIP_AUTH === 'true';
+
+      if (isDevMode) {
+        const saved = localStorage.getItem('dev_workshop_settings');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed.nesting_strip_height) stripHeight = Number(parsed.nesting_strip_height);
+          if (parsed.nesting_part_spacing) partSpacing = Number(parsed.nesting_part_spacing);
+          if (parsed.nesting_time_limit) timeLimit = Number(parsed.nesting_time_limit);
+        }
+      } else if (currentWorkshop) {
         const { data: settings } = await supabase
           .from('workshop_settings')
           .select('key, value')

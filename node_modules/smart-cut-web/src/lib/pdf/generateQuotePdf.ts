@@ -167,6 +167,15 @@ export function generateQuotePDF(options: GeneratePdfOptions): void {
   });
   yPosition += 7;
 
+  // Small hole surcharge (only if > 0)
+  if (quoteSummary.totalSmallHoleSurcharge > 0) {
+    doc.text('Phu phi lo nho:', 20, yPosition);
+    doc.text(formatCurrency(quoteSummary.totalSmallHoleSurcharge), 180, yPosition, {
+      align: 'right',
+    });
+    yPosition += 7;
+  }
+
   // Subtotal
   yPosition += 3;
   doc.setFont('helvetica', 'bold');

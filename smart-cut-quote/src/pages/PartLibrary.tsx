@@ -903,6 +903,19 @@ export default function PartLibrary() {
             columns={columns}
             checkboxSelection
             disableRowSelectionOnClick
+            rowSelectionModel={{
+              type: 'include',
+              ids: new Set(validFiles.filter(f => f.selected !== false).map(f => f.id)),
+            }}
+            onRowSelectionModelChange={(newSelection) => {
+              const selectedIds = newSelection.ids;
+              validFiles.forEach(f => {
+                const shouldBeSelected = selectedIds.has(f.id);
+                if ((f.selected !== false) !== shouldBeSelected) {
+                  updateFile(f.id, { selected: shouldBeSelected });
+                }
+              });
+            }}
             rowHeight={160}
             processRowUpdate={(newRow) => {
               handleFileUpdate(newRow.id, newRow);

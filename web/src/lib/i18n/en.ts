@@ -182,6 +182,16 @@ const en = {
     all: 'All',
     status: 'Status',
     actions: 'Actions',
+    materialTypes: {
+      'Stainless Steel': 'Stainless Steel',
+      'Mild Steel': 'Mild Steel',
+      'Aluminum': 'Aluminum',
+      'Copper': 'Copper',
+      'Brass': 'Brass',
+      'Galvanized Steel': 'Galvanized Steel',
+      'Carbon Steel': 'Carbon Steel',
+      'Titanium': 'Titanium',
+    } as Record<string, string>,
   },
   machines: {
     title: 'Machines',

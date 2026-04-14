@@ -150,6 +150,7 @@ function reverseEntity(entity: DxfEntity): DxfEntity {
       const arcEntity = entity as DxfArcEntity;
       (reversed as DxfArcEntity).startAngle = arcEntity.endAngle;
       (reversed as DxfArcEntity).endAngle = arcEntity.startAngle;
+      (reversed as DxfArcEntity).reversed = !arcEntity.reversed;
       break;
     }
 
@@ -157,6 +158,17 @@ function reverseEntity(entity: DxfEntity): DxfEntity {
     case 'POLYLINE': {
       const polyEntity = entity as DxfPolylineEntity;
       (reversed as DxfPolylineEntity).vertices = [...polyEntity.vertices].reverse();
+      break;
+    }
+
+    case 'SPLINE': {
+      const splineEntity = entity as DxfSplineEntity;
+      if (splineEntity.fitPoints && splineEntity.fitPoints.length > 0) {
+        (reversed as DxfSplineEntity).fitPoints = [...splineEntity.fitPoints].reverse();
+      }
+      if (splineEntity.controlPoints && splineEntity.controlPoints.length > 0) {
+        (reversed as DxfSplineEntity).controlPoints = [...splineEntity.controlPoints].reverse();
+      }
       break;
     }
 

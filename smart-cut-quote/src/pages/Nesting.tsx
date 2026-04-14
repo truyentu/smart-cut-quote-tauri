@@ -114,8 +114,11 @@ export default function Nesting() {
     return () => clearTimeout(timer);
   }, [stripHeight, partSpacing, timeLimit]);
 
+  // Filter only selected files for nesting
+  const selectedFiles = files.filter((f) => f.selected !== false);
+
   const handleStartNesting = async () => {
-    if (files.length === 0) {
+    if (selectedFiles.length === 0) {
       setError(t.nesting.noFilesToNest);
       return;
     }
@@ -126,7 +129,7 @@ export default function Nesting() {
 
     try {
       const batchedResult = await runNestingWorkflowWithBatching(
-        files,
+        selectedFiles,
         stripHeight,
         partSpacing,
         timeLimit,
@@ -240,14 +243,14 @@ export default function Nesting() {
     }
   };
 
-  if (files.length === 0) {
+  if (selectedFiles.length === 0) {
     return (
       <Box>
         <Typography variant="h4" gutterBottom>
           {t.nesting.title}
         </Typography>
         <Alert severity="info" sx={{ mt: 2 }}>
-          {t.nesting.noFiles}
+          {t.nesting.noFilesToNest}
         </Alert>
         <Box sx={{ mt: 2 }}>
           <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => navigate('/upload')}>
@@ -404,7 +407,7 @@ export default function Nesting() {
 
           <Divider />
 
-          <Typography variant="h6">Files to Nest ({files.length})</Typography>
+          <Typography variant="h6">Files to Nest ({selectedFiles.length})</Typography>
           {batchedNestingResults && batchedNestingResults.length > 1 && (
             <Typography variant="caption" color="text.secondary">
               {batchedNestingResults.length} {t.nesting.batches}
@@ -412,7 +415,7 @@ export default function Nesting() {
           )}
           <Box sx={{ flexGrow: 1, overflow: 'auto' }}>
             <List dense>
-              {files.map((file) => (
+              {selectedFiles.map((file) => (
                 <ListItem key={file.id}>
                   <ListItemText
                     primary={file.name}

@@ -46,6 +46,7 @@ export interface CostBreakdown {
   cutting: number;
   piercing: number;
   operations: number;
+  smallHoleSurcharge: number;
   subtotal: number; // Sum of above
   markup: number; // Price markup amount
   unitCost: number; // After markup, per unit
@@ -65,6 +66,14 @@ export interface PartPricingInput {
     height: number; // mm
   };
   operations?: string[]; // Operation names
+  holeDetails?: { perimeter: number }[]; // Hole perimeters for small hole surcharge
+}
+
+// Small hole surcharge settings
+export interface SmallHoleSettings {
+  threshold: number;      // mm - holes with perimeter below this are "small"
+  freeCount: number;      // free small holes per part before surcharge
+  surchargePerHole: number; // cost per excess small hole
 }
 
 // Part cost output
@@ -83,6 +92,7 @@ export interface QuoteSummary {
   totalCuttingCost: number;
   totalPiercingCost: number;
   totalOperationsCost: number;
+  totalSmallHoleSurcharge: number;
 
   // Subtotal before markups
   subtotal: number;
@@ -110,4 +120,5 @@ export interface CalculationParams {
   allOperations?: Operation[];
   referralDiscountPercentage?: number; // 0-100
   shipping?: number;
+  smallHoleSettings?: SmallHoleSettings;
 }

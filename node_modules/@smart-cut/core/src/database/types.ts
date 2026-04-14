@@ -26,6 +26,9 @@ export interface AppSettings {
   currency_code: string;
   default_hourly_rate: number;
   show_fabrication_in_quote: boolean;
+  small_hole_threshold: number;      // mm perimeter — hole < threshold = "small hole"
+  free_small_holes: number;          // free small holes per part before surcharge
+  small_hole_surcharge: number;      // cost per small hole exceeding free count
 }
 
 // =====================================================

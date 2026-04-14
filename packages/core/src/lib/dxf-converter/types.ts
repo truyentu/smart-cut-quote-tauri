@@ -67,6 +67,8 @@ export interface DxfArcEntity extends DxfEntityBase {
   radius: number;
   startAngle: number;
   endAngle: number;
+  /** Set by reverseEntity() — sweep clockwise instead of CCW */
+  reversed?: boolean;
 }
 
 export interface DxfPolylineVertex extends Point2D {
@@ -214,10 +216,20 @@ export interface ConversionSettings {
 // Output Types (sparroWASM Format)
 // ============================================================================
 
-export interface SparrowShape {
+export interface SparrowSimplePolygonShape {
   type: 'simple_polygon';
   data: PointTuple[];
 }
+
+export interface SparrowPolygonShape {
+  type: 'polygon';
+  data: {
+    outer: PointTuple[];
+    inner: PointTuple[][];
+  };
+}
+
+export type SparrowShape = SparrowSimplePolygonShape | SparrowPolygonShape;
 
 export interface SparrowItem {
   id: number;
@@ -284,6 +296,8 @@ export interface ConversionResult {
   warnings: ConversionWarning[];
   stats?: ConversionStats;
   message?: string;
+  /** Map itemId → holes polygons, cho SVG post-processing */
+  holesMap?: Map<number, PointTuple[][]>;
 }
 
 export interface PolygonValidationResult {

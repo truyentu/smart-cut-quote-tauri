@@ -83,12 +83,26 @@ export default function NestingPage() {
     }
   }, [nestingResult]);
 
-  // Load nesting settings from Supabase
+  // Load nesting settings from workshop_settings (Supabase or localStorage in dev mode)
   useEffect(() => {
-    if (!currentWorkshop) return;
+    const isDevMode = process.env.NEXT_PUBLIC_DEV_SKIP_AUTH === 'true';
 
     const loadSettings = async () => {
       try {
+        // Dev mode: read from localStorage (same key as GeneralSettings)
+        if (isDevMode) {
+          const saved = localStorage.getItem('dev_workshop_settings');
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed.nesting_strip_height) setStripHeight(Number(parsed.nesting_strip_height));
+            if (parsed.nesting_part_spacing) setPartSpacing(Number(parsed.nesting_part_spacing));
+            if (parsed.nesting_time_limit) setTimeLimit(Number(parsed.nesting_time_limit));
+          }
+          return;
+        }
+
+        if (!currentWorkshop) return;
+
         const { data } = await (supabase
           .from('workshop_settings' as never)
           .select('key, value')

@@ -261,15 +261,12 @@ export function getStartPoint(entity: DxfEntity): Point2D {
 
     case 'SPLINE': {
       const splineEntity = entity as DxfSplineEntity;
-      if (splineEntity.controlPoints && splineEntity.controlPoints.length > 0) {
-        const tolerance = 0.0001;
-        for (const point of splineEntity.controlPoints) {
-          const distFromOrigin = Math.sqrt(point.x * point.x + point.y * point.y);
-          if (distFromOrigin > tolerance) {
-            return point;
-          }
-        }
-        return splineEntity.controlPoints[0];
+      // Prefer fitPoints (more accurate, directly on curve) over controlPoints
+      const pts = splineEntity.fitPoints && splineEntity.fitPoints.length > 0
+        ? splineEntity.fitPoints
+        : splineEntity.controlPoints;
+      if (pts && pts.length > 0) {
+        return pts[0];
       }
       return { x: 0, y: 0, z: 0 };
     }
@@ -321,16 +318,12 @@ export function getEndPoint(entity: DxfEntity): Point2D {
 
     case 'SPLINE': {
       const splineEntity = entity as DxfSplineEntity;
-      if (splineEntity.controlPoints && splineEntity.controlPoints.length > 0) {
-        const tolerance = 0.0001;
-        for (let i = splineEntity.controlPoints.length - 1; i >= 0; i--) {
-          const point = splineEntity.controlPoints[i];
-          const distFromOrigin = Math.sqrt(point.x * point.x + point.y * point.y);
-          if (distFromOrigin > tolerance) {
-            return point;
-          }
-        }
-        return splineEntity.controlPoints[splineEntity.controlPoints.length - 1];
+      // Prefer fitPoints (more accurate, directly on curve) over controlPoints
+      const pts = splineEntity.fitPoints && splineEntity.fitPoints.length > 0
+        ? splineEntity.fitPoints
+        : splineEntity.controlPoints;
+      if (pts && pts.length > 0) {
+        return pts[pts.length - 1];
       }
       return { x: 0, y: 0, z: 0 };
     }
@@ -363,6 +356,28 @@ export function isClosedEntity(entity: DxfEntity, tolerance: number = 0.01): boo
         Math.pow(last.x - first.x, 2) + Math.pow(last.y - first.y, 2)
       );
       return distance < tolerance;
+    }
+
+    case 'SPLINE': {
+      const splineEntity = entity as DxfSplineEntity;
+      // dxf-parser sets entity.closed = true when DXF group code 70 bit 1 is set
+      if (splineEntity.closed === true) {
+        return true;
+      }
+      // Fallback: check if first point ≈ last point (fitPoints preferred, then controlPoints)
+      const pts = splineEntity.fitPoints && splineEntity.fitPoints.length >= 3
+        ? splineEntity.fitPoints
+        : splineEntity.controlPoints && splineEntity.controlPoints.length >= 3
+          ? splineEntity.controlPoints
+          : null;
+      if (pts) {
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        const dx = first.x - last.x;
+        const dy = first.y - last.y;
+        return Math.sqrt(dx * dx + dy * dy) < tolerance;
+      }
+      return false;
     }
 
     case 'LINE':

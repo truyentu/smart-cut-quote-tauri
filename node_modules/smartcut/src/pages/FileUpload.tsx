@@ -12,9 +12,8 @@ import { useNavigate } from 'react-router-dom';
 import { listen } from '@tauri-apps/api/event';
 import FileUploadButton from '../components/FileList/FileUploadButton';
 import FileListGrid from '../components/FileList/FileListGrid';
-import DxfViewer from '../components/Viewer/DxfViewer';
 import PartViewer from '../components/Viewer/PartViewer';
-import { MultiPartPreviewContainer } from '../components/SplitPreview';
+import { MultiPartPreviewContainer, SinglePartPreviewContainer } from '../components/SplitPreview';
 import { useQuoteStore } from '../stores/quoteStore';
 import { processAndSplitDxfFiles, DxfAnalysisResult } from '../services/dxfPartSplitterService';
 import { useI18n } from '../i18n';
@@ -207,6 +206,14 @@ export default function FileUpload() {
     }
   };
 
+  // Handler for auto-advancing to next file after Apply (single-part)
+  const handleAdvanceToNextFile = () => {
+    const currentIndex = files.findIndex(f => f.id === selectedFileId);
+    if (currentIndex >= 0 && currentIndex < files.length - 1) {
+      setSelectedFileId(files[currentIndex + 1].id);
+    }
+  };
+
   // Check if we can show split preview (need originalDxfData and parts with polygon data)
   const canShowSplitPreview = selectedFile?.isFromMultiPart &&
     selectedFileAnalysis?.originalDxfData &&
@@ -353,15 +360,15 @@ export default function FileUpload() {
                     showDimensions={true}
                   />
                 ) : (
-                  // Use DxfViewer for regular DXF files
+                  // Use SinglePartPreviewContainer for regular DXF files (DxfViewer + config panel)
                   // Key includes editVersion to force re-mount when file is edited in DXF Editor
-                  <Box sx={{ width: '100%', height: '100%', position: 'absolute', inset: 0 }}>
-                    <DxfViewer
-                      key={`dxf-${selectedFile.id}-${selectedFile.editVersion || 0}`}
-                      filePath={selectedFile.path}
-                      fileId={selectedFile.id}
-                    />
-                  </Box>
+                  <SinglePartPreviewContainer
+                    key={`single-${selectedFile.id}-${selectedFile.editVersion || 0}`}
+                    filePath={selectedFile.path}
+                    fileId={selectedFile.id}
+                    editVersion={selectedFile.editVersion}
+                    onFileAdvance={handleAdvanceToNextFile}
+                  />
                 )
               ) : (
                 <Typography variant="body1" color="text.secondary">
