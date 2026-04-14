@@ -291,9 +291,9 @@ function filterTextGlyphEntities(
   let removedCount = 0;
 
   for (const entity of small) {
-    // Self-contained closed entities that are small = text glyphs → remove
+    // Small closed entities could be bolt holes inside a part — keep them
     if (isClosedEntity(entity)) {
-      removedCount++;
+      result.push(entity);
       continue;
     }
 
@@ -452,6 +452,10 @@ export async function analyzeDxfForParts(filePath: string): Promise<DxfAnalysisR
       const bb = contour.boundingBox;
       const maxDim = Math.max(bb.width, bb.height);
       if (maxDim < MIN_REAL_PART_DIMENSION_MM) {
+        // Keep small single closed contours — they could be bolt holes
+        if (contour.single && contour.closed) {
+          return true;
+        }
         console.log(
           `🔤 Filtered out small contour: ${bb.width.toFixed(1)}x${bb.height.toFixed(1)}mm, ${contour.entities.length} entities (text glyph)`
         );
@@ -879,7 +883,15 @@ export async function analyzeDxfContentForParts(
     const rawContours = buildContours(entities, { tolerance: 1.0, autoClose: true, minContourLength: 1, separateClosedEntities: true });
     const contours = rawContours.filter((contour) => {
       const bb = contour.boundingBox;
-      return Math.max(bb.width, bb.height) >= MIN_REAL_PART_DIMENSION_MM;
+      const maxDim = Math.max(bb.width, bb.height);
+      if (maxDim < MIN_REAL_PART_DIMENSION_MM) {
+        // Keep small single closed contours — they could be bolt holes
+        if (contour.single && contour.closed) {
+          return true;
+        }
+        return false;
+      }
+      return true;
     });
 
     if (contours.length === 0) {
