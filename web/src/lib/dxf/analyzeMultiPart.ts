@@ -176,7 +176,20 @@ export async function analyzeMultiPartDxf(
     const contours = rawContours.filter((contour) => {
       const bb = contour.boundingBox;
       const maxDim = Math.max(bb.width, bb.height);
-      return maxDim >= MIN_REAL_PART_DIMENSION_MM;
+      if (maxDim < MIN_REAL_PART_DIMENSION_MM) {
+        // Keep single closed entities (CIRCLE, closed POLYLINE) — potential holes
+        if (contour.single && contour.closed) {
+          console.log(
+            `  Keeping small closed contour: ${bb.width.toFixed(1)}x${bb.height.toFixed(1)}mm (potential hole)`
+          );
+          return true;
+        }
+        console.log(
+          `  Filtered out small contour: ${bb.width.toFixed(1)}x${bb.height.toFixed(1)}mm, ${contour.entities.length} entities (text glyph)`
+        );
+        return false;
+      }
+      return true;
     });
 
     const removedContourCount = rawContours.length - contours.length;
@@ -584,9 +597,11 @@ function filterTextGlyphEntities(
   let removedCount = 0;
 
   for (const entity of small) {
-    // Self-contained closed entities that are small = text glyphs → remove
+    // Small closed entities could be bolt holes inside a part — keep them.
+    // The containment analyzer will classify them as holes (inside exterior)
+    // or standalone parts (outside exterior, rejected later by MIN_PART_AREA_MM2).
     if (isClosedEntity(entity)) {
-      removedCount++;
+      result.push(entity);
       continue;
     }
 
