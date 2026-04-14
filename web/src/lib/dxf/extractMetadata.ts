@@ -46,12 +46,23 @@ export async function extractDxfMetadata(
     const holeDetails: { perimeter: number }[] = [];
 
     for (let i = 0; i < items.length; i++) {
-      const points = items[i].shape?.data || [];
+      const shapeData = items[i].shape?.data;
+      // Handle both simple_polygon (PointTuple[]) and polygon ({outer, inner})
+      const points: [number, number][] = Array.isArray(shapeData)
+        ? shapeData
+        : shapeData?.outer || [];
       const perimeter = calculatePerimeter(points);
       totalCutLength += perimeter;
 
-      // First item is the exterior, subsequent items are holes (inner contours)
-      if (i > 0) {
+      // For polygon type, also count hole perimeters
+      if (!Array.isArray(shapeData) && shapeData?.inner) {
+        for (const hole of shapeData.inner) {
+          const holePerimeter = calculatePerimeter(hole);
+          totalCutLength += holePerimeter;
+          holeDetails.push({ perimeter: Math.round(holePerimeter * 100) / 100 });
+        }
+      } else if (i > 0) {
+        // Legacy: first item is exterior, subsequent are holes (old format)
         holeDetails.push({ perimeter: Math.round(perimeter * 100) / 100 });
       }
 
