@@ -1,0 +1,17 @@
+name = "smartcut-license"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "smartcut_license"
+database_id = "REPLACE_AFTER_CREATE"
+
+[[kv_namespaces]]
+binding = "RATELIMIT"
+id = "REPLACE_AFTER_CREATE"
+
+# Secrets set via `wrangler secret put`:
+#   ED25519_PRIVATE_KEY  (base64)
+#   ED25519_PUBLIC_KEY   (base64)
+#   ADMIN_SECRET         (long random)
