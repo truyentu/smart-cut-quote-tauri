@@ -3,8 +3,10 @@ mod commands;
 
 // Integrated nesting engine (replaces sparrow-cli.exe)
 pub mod nesting_engine;
+pub mod license;
 
 use commands::dxf_converter::convert_dxf_to_json;
+use commands::dwg_converter::{convert_dwg_to_dxf, is_dwg_conversion_available};
 use commands::sparrow_cli::run_nesting;
 use tauri_plugin_sql::{Migration, MigrationKind};
 
@@ -64,12 +66,26 @@ fn get_migrations() -> Vec<Migration> {
 async fn run_nesting_integrated(
     input: nesting_engine::NestingInput,
 ) -> Result<nesting_engine::NestingOutput, String> {
+    license::guard::require_active_license()?;
+
     // Run in blocking thread to avoid freezing UI
     tauri::async_runtime::spawn_blocking(move || {
         nesting_engine::run_nesting_engine(input)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Write debug log to file (no license required - for development debugging)
+#[tauri::command]
+async fn write_debug_log(path: String, content: String) -> Result<(), String> {
+    // Ensure parent directory exists
+    if let Some(parent) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create dir '{}': {}", parent.display(), e))?;
+    }
+    std::fs::write(&path, content)
+        .map_err(|e| format!("Failed to write debug log '{}': {}", path, e))
 }
 
 /// Read DXF file content from disk
@@ -104,11 +120,26 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             convert_dxf_to_json,
+            convert_dwg_to_dxf,
+            is_dwg_conversion_available,
             run_nesting,
             run_nesting_integrated,
             read_dxf_file,
-            write_dxf_file
+            write_dxf_file,
+            write_debug_log,
+            commands::license::license_state,
+            commands::license::license_config,
+            commands::license::license_activate,
+            commands::license::license_recheck,
+            commands::license::license_deactivate
         ])
+        .setup(|_| {
+            tauri::async_runtime::spawn(async {
+                license::scheduler::startup_check().await;
+                license::scheduler::spawn_weekly_checker();
+            });
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

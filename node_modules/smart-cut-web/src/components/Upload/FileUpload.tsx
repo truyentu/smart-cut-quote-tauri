@@ -2,6 +2,8 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { isValidDxfFile, isValidFileSize, formatFileSize } from '@/lib/utils';
+import { isDwgFile } from '@/lib/utils/validation';
+import { convertDwgFileToDxfFile } from '@/lib/dwg/convertDwgClient';
 
 interface FileUploadProps {
   onFilesAdded: (files: File[]) => void;
@@ -18,6 +20,7 @@ export function FileUpload({
 }: FileUploadProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [convertingDwg, setConvertingDwg] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const validateFiles = useCallback(
@@ -26,9 +29,9 @@ export function FileUpload({
       const errors: string[] = [];
 
       for (const file of files) {
-        // Check file type
+        // Check file type (.dxf or .dwg)
         if (!isValidDxfFile(file)) {
-          errors.push(`${file.name}: Chỉ chấp nhận file .dxf`);
+          errors.push(`${file.name}: Chỉ chấp nhận file .dxf hoặc .dwg`);
           continue;
         }
 
@@ -53,7 +56,7 @@ export function FileUpload({
   );
 
   const handleFiles = useCallback(
-    (files: FileList | null) => {
+    async (files: FileList | null) => {
       if (!files || files.length === 0) return;
 
       const fileArray = Array.from(files);
@@ -64,7 +67,31 @@ export function FileUpload({
         setTimeout(() => setError(null), 5000);
       }
 
-      if (valid.length > 0) {
+      if (valid.length === 0) return;
+
+      // Convert any .dwg files to .dxf via backend before handing off.
+      const dwgFiles = valid.filter(isDwgFile);
+      if (dwgFiles.length > 0) {
+        setConvertingDwg(true);
+        setError(null);
+        try {
+          const converted: File[] = [];
+          for (const f of valid) {
+            if (isDwgFile(f)) {
+              converted.push(await convertDwgFileToDxfFile(f));
+            } else {
+              converted.push(f);
+            }
+          }
+          onFilesAdded(converted);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          setError(`Lỗi chuyển đổi DWG: ${msg}`);
+          setTimeout(() => setError(null), 8000);
+        } finally {
+          setConvertingDwg(false);
+        }
+      } else {
         onFilesAdded(valid);
         setError(null);
       }
@@ -137,10 +164,10 @@ export function FileUpload({
         <input
           ref={inputRef}
           type="file"
-          accept=".dxf,.DXF"
+          accept=".dxf,.DXF,.dwg,.DWG"
           multiple
           onChange={handleInputChange}
-          disabled={disabled}
+          disabled={disabled || convertingDwg}
           className="hidden"
         />
 
@@ -164,7 +191,14 @@ export function FileUpload({
           {/* Text */}
           <div className="text-left">
             <p className="text-sm font-medium text-gray-900">
-              Kéo thả file DXF vào đây hoặc <span className="text-blue-600 hover:text-blue-700">chọn từ máy tính</span>
+              {convertingDwg ? (
+                <>Đang chuyển đổi DWG → DXF…</>
+              ) : (
+                <>
+                  Kéo thả file DXF/DWG vào đây hoặc{' '}
+                  <span className="text-blue-600 hover:text-blue-700">chọn từ máy tính</span>
+                </>
+              )}
             </p>
             <p className="text-xs text-gray-500 mt-1">
               Tối đa {maxFiles} file, mỗi file {maxSizeMB}MB

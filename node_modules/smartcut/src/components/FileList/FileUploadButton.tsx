@@ -11,6 +11,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { useQuoteStore } from '../../stores/quoteStore';
 import { useI18n } from '../../i18n';
 import { processAndSplitDxfFiles, DxfAnalysisResult } from '../../services/dxfPartSplitterService';
+import { convertDwgPathToDxfPath } from '../../services/dwgConverterService';
 
 interface FileUploadButtonProps {
   /** Callback when files are uploaded with their analysis results and multi-part info */
@@ -30,13 +31,13 @@ export default function FileUploadButton({ onFilesUploaded }: FileUploadButtonPr
     try {
       setLoading(true);
 
-      // Open file dialog - only DXF files
+      // Open file dialog - DXF and DWG files
       const selected = await open({
         multiple: true,
         filters: [
           {
-            name: 'DXF Files',
-            extensions: ['dxf'],
+            name: 'CAD Files',
+            extensions: ['dxf', 'dwg'],
           },
         ],
       });
@@ -47,7 +48,20 @@ export default function FileUploadButton({ onFilesUploaded }: FileUploadButtonPr
       }
 
       // Convert to array if single file
-      const filePaths = Array.isArray(selected) ? selected : [selected];
+      const rawPaths = Array.isArray(selected) ? selected : [selected];
+
+      // Convert any .dwg paths to temp .dxf paths first; pass through .dxf as-is.
+      const filePaths: string[] = [];
+      let dwgConvertedCount = 0;
+      for (const p of rawPaths) {
+        if (/\.dwg$/i.test(p)) {
+          const r = await convertDwgPathToDxfPath(p);
+          filePaths.push(r.dxfPath);
+          dwgConvertedCount++;
+        } else {
+          filePaths.push(p);
+        }
+      }
 
       // Process and split multi-part DXF files
       const { files: newFiles, analysisResults } = await processAndSplitDxfFiles(filePaths);
@@ -75,6 +89,11 @@ export default function FileUploadButton({ onFilesUploaded }: FileUploadButtonPr
         setSnackbar({
           open: true,
           message: `Detected ${multiPartCount} multi-part file(s), split into ${totalPartsCreated} separate parts`,
+        });
+      } else if (dwgConvertedCount > 0) {
+        setSnackbar({
+          open: true,
+          message: `Converted ${dwgConvertedCount} DWG file(s) to DXF`,
         });
       }
 

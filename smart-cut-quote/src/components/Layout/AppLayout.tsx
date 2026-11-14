@@ -8,25 +8,31 @@ import { Box, Drawer } from '@mui/material';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import Stepper from './Stepper';
+import type { LicenseState } from '../../services/licenseService';
 
 interface AppLayoutProps {
   children: React.ReactNode;
+  licenseState: LicenseState | null;
 }
 
-const DRAWER_WIDTH = 240;
+const DRAWER_WIDTH = {
+  compact: 72,
+  full: 240,
+};
 
-export default function AppLayout({ children }: AppLayoutProps) {
+export default function AppLayout({ children, licenseState }: AppLayoutProps) {
   return (
-    <Box sx={{ display: 'flex', height: '100vh' }}>
+    <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
       {/* Sidebar */}
       <Drawer
         variant="permanent"
         sx={{
-          width: DRAWER_WIDTH,
+          width: { xs: DRAWER_WIDTH.compact, xl: DRAWER_WIDTH.full },
           flexShrink: 0,
           '& .MuiDrawer-paper': {
-            width: DRAWER_WIDTH,
-            boxSizing: 'border-box'
+            width: { xs: DRAWER_WIDTH.compact, xl: DRAWER_WIDTH.full },
+            boxSizing: 'border-box',
+            overflowX: 'hidden',
           }
         }}
       >
@@ -34,15 +40,17 @@ export default function AppLayout({ children }: AppLayoutProps) {
       </Drawer>
 
       {/* Main content area */}
-      <Box sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
-        <Header />
+      <Box sx={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <Header licenseState={licenseState} />
         <Stepper />
         <Box
           component="main"
           sx={{
             flexGrow: 1,
+            minHeight: 0,
+            minWidth: 0,
             overflow: 'auto',
-            p: 3,
+            p: { xs: 1, lg: 2 },
             backgroundColor: '#fafafa'
           }}
         >

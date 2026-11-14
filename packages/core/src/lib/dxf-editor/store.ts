@@ -88,7 +88,7 @@ interface EditorStore {
 
   // Camera actions
   setCamera: (camera: Partial<Camera>) => void;
-  zoomToFit: () => void;
+  zoomToFit: (canvasWidth?: number, canvasHeight?: number) => void;
   zoomToPoint: (point: Point2D, zoom?: number) => void;
 
   // Tool actions
@@ -285,7 +285,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }));
   },
 
-  zoomToFit: () => {
+  zoomToFit: (canvasWidth?: number, canvasHeight?: number) => {
     const { entities } = get();
     const bounds = getEntitiesBounds(entities);
 
@@ -299,20 +299,19 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const centerX = (bounds.minX + bounds.maxX) / 2;
     const centerY = (bounds.minY + bounds.maxY) / 2;
 
-    // Assume canvas size ~800x600 for initial calculation
-    // This will be adjusted when canvas mounts
-    const canvasWidth = 800;
-    const canvasHeight = 600;
+    // Use provided canvas dimensions, fall back to reasonable defaults
+    const cw = canvasWidth && canvasWidth > 0 ? canvasWidth : 1200;
+    const ch = canvasHeight && canvasHeight > 0 ? canvasHeight : 800;
     const padding = 50;
 
-    const scaleX = (canvasWidth - padding * 2) / width;
-    const scaleY = (canvasHeight - padding * 2) / height;
+    const scaleX = (cw - padding * 2) / width;
+    const scaleY = (ch - padding * 2) / height;
     const zoom = Math.min(scaleX, scaleY, 10); // Max zoom 10x
 
     set({
       camera: {
-        x: centerX - canvasWidth / (2 * zoom),
-        y: centerY - canvasHeight / (2 * zoom),
+        x: centerX - cw / (2 * zoom),
+        y: centerY - ch / (2 * zoom),
         zoom: Math.max(0.1, zoom),
       },
     });

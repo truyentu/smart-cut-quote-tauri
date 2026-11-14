@@ -36,6 +36,8 @@ pub async fn convert_dxf_to_json(
     output_path: String,
     options: ConversionOptions,
 ) -> Result<ConversionResult, String> {
+    crate::license::guard::require_active_license()?;
+
     // Debug: Print received parameters
     println!("=== convert_dxf_to_json called (FIXED VERSION) ===");
     println!("Received {} files:", input_files.len());

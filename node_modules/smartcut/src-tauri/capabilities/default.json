@@ -13,6 +13,13 @@
     "fs:allow-read-text-file",
     "fs:allow-download-read",
     "fs:allow-download-read-recursive",
+    {
+      "identifier": "fs:scope",
+      "allow": [
+        { "path": "$TEMP/scq-dwg-*/**" },
+        { "path": "$TEMP/scq-dwg-*" }
+      ]
+    },
     "sql:default",
     "sql:allow-load",
     "sql:allow-execute",

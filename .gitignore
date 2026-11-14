@@ -22,3 +22,19 @@ target/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local diagnostics and credentials
+debug_output/
+.local-logs/
+.dev.vars
+.dev.vars.*
+*.pfx
+*.p12
+*.key
+
+# Generated Tauri admin schemas
+license-admin-desktop/src-tauri/gen/
+
+# Locally installed ODA converter runtime; keep setup instructions in Git
+smart-cut-quote/src-tauri/resources/oda/*
+!smart-cut-quote/src-tauri/resources/oda/README.md

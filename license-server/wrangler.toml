@@ -5,11 +5,11 @@ compatibility_date = "2025-01-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "smartcut_license"
-database_id = "REPLACE_AFTER_CREATE"
+database_id = "9e46c480-82e3-401a-9116-f009d0c79b10"
 
 [[kv_namespaces]]
 binding = "RATELIMIT"
-id = "REPLACE_AFTER_CREATE"
+id = "49e35317235e48ddac8683833bdf15a1"
 
 # Secrets set via `wrangler secret put`:
 #   ED25519_PRIVATE_KEY  (base64)

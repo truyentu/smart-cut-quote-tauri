@@ -120,3 +120,23 @@ export type {
   DxfEntity as DxfConverterEntity,
   DxfEntityType as DxfConverterEntityType,
 } from './lib/dxf-converter';
+
+// DWG Converter — Node/Tauri backend only (spawns ODAFileConverter).
+// Do NOT import this namespace from browser code; it uses node:fs/child_process.
+// Browser code should call the server API that wraps it.
+export {
+  OdaConverterAdapter,
+  getDefaultAdapter as getDwgDefaultAdapter,
+  setDefaultAdapter as setDwgDefaultAdapter,
+  convertDwgFile,
+  convertDwgBuffer,
+  isDwgConversionAvailable,
+  DwgConvertError,
+} from './lib/dwg-converter';
+
+export type {
+  DwgConverterAdapter,
+  DwgConvertOptions,
+  DwgConvertResult,
+  DwgTargetDxfVersion,
+} from './lib/dwg-converter';

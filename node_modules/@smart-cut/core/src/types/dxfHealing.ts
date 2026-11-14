@@ -19,6 +19,13 @@ export interface DxfEntityMetadata {
   closed: boolean;      // Is this a closed contour?
   length: number;       // Total length in mm
   area?: number;        // For closed contours (mm²)
+  lineType?: string;    // DXF line type (CENTER, HIDDEN, etc.) for annotation detection
+  // Optional geometric metadata — populated for CIRCLE / ARC entities so the
+  // repair UI can recover original geometry after healing operations.
+  center?: { x: number; y: number };
+  radius?: number;
+  startAngle?: number;  // radians (ARC only)
+  endAngle?: number;    // radians (ARC only)
 }
 
 export interface DxfEntity {

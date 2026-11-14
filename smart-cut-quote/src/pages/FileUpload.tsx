@@ -16,6 +16,7 @@ import PartViewer from '../components/Viewer/PartViewer';
 import { MultiPartPreviewContainer, SinglePartPreviewContainer } from '../components/SplitPreview';
 import { useQuoteStore } from '../stores/quoteStore';
 import { processAndSplitDxfFiles, DxfAnalysisResult } from '../services/dxfPartSplitterService';
+import { convertDwgPathToDxfPath } from '../services/dwgConverterService';
 import { useI18n } from '../i18n';
 
 export default function FileUpload() {
@@ -39,10 +40,10 @@ export default function FileUpload() {
 
   // Process dropped files with multi-part detection
   const handleDroppedFiles = async (paths: string[]) => {
-    // Filter only .dxf files
-    const dxfPaths = paths.filter((path) => path.toLowerCase().endsWith('.dxf'));
+    // Accept .dxf and .dwg
+    const cadPaths = paths.filter((p) => /\.(dxf|dwg)$/i.test(p));
 
-    if (dxfPaths.length === 0) {
+    if (cadPaths.length === 0) {
       setDragActive(false);
       return;
     }
@@ -50,6 +51,17 @@ export default function FileUpload() {
     setProcessing(true);
 
     try {
+      // Convert any .dwg paths to temp .dxf paths first.
+      const dxfPaths: string[] = [];
+      for (const p of cadPaths) {
+        if (/\.dwg$/i.test(p)) {
+          const r = await convertDwgPathToDxfPath(p);
+          dxfPaths.push(r.dxfPath);
+        } else {
+          dxfPaths.push(p);
+        }
+      }
+
       // Process and split multi-part DXF files
       const { files: newFiles, analysisResults } = await processAndSplitDxfFiles(dxfPaths);
 
@@ -244,7 +256,7 @@ export default function FileUpload() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexShrink: 0 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: { xs: 1.5, xl: 3 }, flexShrink: 0 }}>
         <Typography variant="h4">{t.upload.title}</Typography>
         <FileUploadButton onFilesUploaded={handleFilesUploaded} />
       </Box>
@@ -265,9 +277,9 @@ export default function FileUpload() {
         </Alert>
       )}
 
-      <Box sx={{ display: 'flex', gap: 3, flexGrow: 1, minHeight: 0, overflow: 'hidden' }}>
+      <Box sx={{ display: 'flex', gap: { xs: 1.5, xl: 3 }, flexGrow: 1, minHeight: 0, overflow: 'hidden' }}>
         {/* Left column: File List */}
-        <Box sx={{ flex: '0 0 42%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <Box sx={{ flex: { xs: '0 0 38%', xl: '0 0 42%' }, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <Typography variant="h6" gutterBottom sx={{ px: 2 }}>
             {t.upload.uploadedFiles}
           </Typography>
@@ -280,8 +292,8 @@ export default function FileUpload() {
         </Box>
 
         {/* Right column: DXF Preview */}
-        <Box sx={{ flex: '1 1 58%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <Paper sx={{ p: 2, flexGrow: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <Paper sx={{ p: { xs: 1.5, xl: 2 }, flexGrow: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             {/* Preview Header */}
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
               <Typography variant="h6">

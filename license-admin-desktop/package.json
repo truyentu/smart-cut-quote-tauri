@@ -1,0 +1,10 @@
+{
+  "name": "smartcut-license-admin-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "tauri": "..\\smart-cut-quote\\node_modules\\.bin\\tauri.cmd"
+  }
+}

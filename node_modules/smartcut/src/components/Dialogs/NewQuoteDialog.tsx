@@ -19,6 +19,7 @@ import {
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import { Client } from '../../types/quote';
 import { useQuoteStore } from '../../stores/quoteStore';
+import { useI18n } from '../../i18n';
 import AddClientDialog from './AddClientDialog';
 import { getAllClients, createClient, ClientInput } from '../../services/database';
 
@@ -29,6 +30,7 @@ interface NewQuoteDialogProps {
 }
 
 export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialogProps) {
+  const { t } = useI18n();
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [addClientOpen, setAddClientOpen] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
@@ -79,7 +81,7 @@ export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialog
 
   const handleNext = () => {
     if (!selectedClient) {
-      alert('Please select a client to continue');
+      alert(t.newQuote.selectClientToContinue);
       return;
     }
 
@@ -100,11 +102,11 @@ export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialog
   return (
     <>
       <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-        <DialogTitle>New Quote Details</DialogTitle>
+        <DialogTitle>{t.newQuote.title}</DialogTitle>
         <DialogContent>
           <Box sx={{ pt: 2 }}>
             <Typography variant="body2" color="text.secondary" gutterBottom>
-              Select an existing client or create a new one to start a quote.
+              {t.newQuote.description}
             </Typography>
 
             <Box sx={{ mt: 3 }}>
@@ -114,8 +116,8 @@ export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialog
                 renderInput={(params) => (
                   <TextField
                     {...params}
-                    label="Select Client"
-                    placeholder="Type to search by name or company"
+                    label={t.newQuote.selectClient}
+                    placeholder={t.newQuote.searchPlaceholder}
                     variant="outlined"
                   />
                 )}
@@ -143,14 +145,14 @@ export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialog
                 startIcon={<PersonAddIcon />}
                 onClick={() => setAddClientOpen(true)}
               >
-                Create New Client
+                {t.newQuote.createNewClient}
               </Button>
             </Box>
 
             {selectedClient && (
               <Box sx={{ mt: 3, p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
                 <Typography variant="subtitle2" gutterBottom>
-                  Selected Client:
+                  {t.newQuote.selectedClientLabel}
                 </Typography>
                 <Typography variant="body2">
                   <strong>{selectedClient.name}</strong>
@@ -169,10 +171,10 @@ export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialog
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={handleClose} color="inherit">
-            Cancel
+            {t.newQuote.cancel}
           </Button>
           <Button onClick={handleNext} variant="contained" color="primary" disabled={!selectedClient}>
-            Next
+            {t.newQuote.next}
           </Button>
         </DialogActions>
       </Dialog>

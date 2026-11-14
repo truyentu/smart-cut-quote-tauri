@@ -35,7 +35,8 @@
     ],
     "resources": [
       "../../binaries/dxf-converter.exe",
-      "../../binaries/sparrow-cli.exe"
+      "../../binaries/sparrow-cli.exe",
+      "resources/oda/**/*"
     ]
   }
 }

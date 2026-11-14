@@ -44,9 +44,10 @@ function TabPanel(props: TabPanelProps) {
       hidden={value !== index}
       id={`settings-tabpanel-${index}`}
       aria-labelledby={`settings-tab-${index}`}
+      style={{ height: '100%' }}
       {...other}
     >
-      {value === index && <Box sx={{ p: 3 }}>{children}</Box>}
+      {value === index && <Box sx={{ p: { xs: 1.5, xl: 3 }, height: '100%', minHeight: 0 }}>{children}</Box>}
     </div>
   );
 }
@@ -114,7 +115,7 @@ export default function Settings() {
   return (
     <Box sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* Header */}
-      <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
+      <Box sx={{ p: { xs: 1.5, xl: 2 }, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
         <Typography variant="h5" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <SettingsIcon />
           {t.settings.title}
@@ -122,7 +123,7 @@ export default function Settings() {
       </Box>
 
       {/* Tabs */}
-      <Paper sx={{ borderBottom: 1, borderColor: 'divider' }}>
+      <Paper sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
         <Tabs
           value={tabValue}
           onChange={handleTabChange}

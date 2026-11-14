@@ -20,7 +20,7 @@ export interface EntityRendererProps {
   onMouseDown?: (e: Konva.KonvaEventObject<MouseEvent>) => void;
 }
 
-// Default dark gray color for entities (better visibility on light background)
+// Default dark gray color for entities (better visibility on light canvas background #f5f5f5)
 const DEFAULT_ENTITY_COLOR = '#333333';
 // Dimmed color for entities in other parts (part isolation mode)
 const DIMMED_ENTITY_COLOR = '#cccccc';

@@ -18,7 +18,7 @@ import {
   MenuItem,
   Box,
 } from '@mui/material';
-import type { Task, TaskPriority } from '../../types/quote';
+import type { Task, TaskPriority } from '@smart-cut/core/database/taskRepository';
 
 interface AddTaskDialogProps {
   open: boolean;

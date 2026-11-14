@@ -104,7 +104,7 @@ function writePolyline(dxf: DxfWriter, entity: DxfEntity): void {
     throw new Error('POLYLINE must have at least 2 vertices');
   }
 
-  const points = entity.vertices.map(v => [v.x, v.y]);
+  const points = entity.vertices.map(v => [v.x, v.y] as [number, number]);
 
   // Check if polyline should be closed
   const closed = entity.metadata.closed;

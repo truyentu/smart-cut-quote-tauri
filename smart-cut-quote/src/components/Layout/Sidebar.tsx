@@ -55,12 +55,13 @@ export default function Sidebar() {
           alignItems: 'center',
           justifyContent: 'center',
           minHeight: 80,
+          px: { xs: 1, xl: 2 },
         }}
       >
-        <Typography variant="h6" sx={{ fontWeight: 'bold', textAlign: 'center', lineHeight: 1.2 }}>
+        <Typography variant="h6" sx={{ fontWeight: 'bold', textAlign: 'center', lineHeight: 1.2, fontSize: { xs: '0.8rem', xl: '1.25rem' } }}>
           SmartQ
         </Typography>
-        <Typography variant="caption" sx={{ fontStyle: 'italic', textAlign: 'center', mt: 0.5 }}>
+        <Typography variant="caption" sx={{ display: { xs: 'none', xl: 'block' }, fontStyle: 'italic', textAlign: 'center', mt: 0.5 }}>
           {t.sidebar.tagline}
         </Typography>
       </Box>
@@ -72,9 +73,12 @@ export default function Sidebar() {
             <ListItemButton
               selected={location.pathname === item.path}
               onClick={() => handleNavigation(item.path, item.id)}
+              sx={{ px: { xs: 1.5, xl: 2 }, justifyContent: { xs: 'center', xl: 'flex-start' } }}
             >
-              <ListItemIcon>{item.icon}</ListItemIcon>
-              <ListItemText primary={item.label} />
+              <ListItemIcon sx={{ minWidth: { xs: 0, xl: 56 }, justifyContent: 'center' }}>
+                {item.icon}
+              </ListItemIcon>
+              <ListItemText primary={item.label} sx={{ display: { xs: 'none', xl: 'block' } }} />
             </ListItemButton>
           </ListItem>
         ))}

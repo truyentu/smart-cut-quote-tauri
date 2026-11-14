@@ -19,6 +19,7 @@ import {
   Snackbar,
 } from '@mui/material';
 import { ClientInput } from '../../services/database';
+import { useI18n } from '../../i18n';
 
 interface AddClientDialogProps {
   open: boolean;
@@ -43,6 +44,7 @@ const initialFormData = {
 };
 
 export default function AddClientDialog({ open, onClose, onSave }: AddClientDialogProps) {
+  const { t } = useI18n();
   const [formData, setFormData] = useState(initialFormData);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
   const handleSubmit = async () => {
     // Validate required fields
     if (!formData.company_name) {
-      setError('Please enter company name');
+      setError(t.client.errorCompanyNameRequired);
       return;
     }
 
@@ -86,7 +88,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
       setFormData(initialFormData);
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Failed to save client');
+      setError(err.message || t.client.errorSaveClient);
     } finally {
       setSaving(false);
     }
@@ -100,17 +102,17 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
 
   return (
     <Dialog open={open} onClose={handleCancel} maxWidth="md" fullWidth>
-      <DialogTitle>Add New Client</DialogTitle>
+      <DialogTitle>{t.client.addNewClient}</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 2 }}>
           {/* Company Information */}
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Company Information
+            {t.client.companyInfo}
           </Typography>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12 }}>
               <TextField
-                label="Company Name"
+                label={t.client.companyName}
                 fullWidth
                 required
                 value={formData.company_name}
@@ -119,7 +121,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label="Phone"
+                label={t.client.phone}
                 fullWidth
                 value={formData.phone}
                 onChange={handleChange('phone')}
@@ -127,7 +129,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label="Email"
+                label={t.client.email}
                 fullWidth
                 type="email"
                 value={formData.email}
@@ -136,7 +138,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12 }}>
               <TextField
-                label="Business Number (ABN/Tax ID)"
+                label={t.client.businessNumberFull}
                 fullWidth
                 value={formData.business_no}
                 onChange={handleChange('business_no')}
@@ -148,12 +150,12 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
 
           {/* Billing Address */}
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Billing Address
+            {t.client.billingAddress}
           </Typography>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12 }}>
               <TextField
-                label="Address Line 1"
+                label={t.client.addressLine1}
                 fullWidth
                 value={formData.billing_address_line1}
                 onChange={handleChange('billing_address_line1')}
@@ -161,7 +163,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12 }}>
               <TextField
-                label="Address Line 2"
+                label={t.client.addressLine2}
                 fullWidth
                 value={formData.billing_address_line2}
                 onChange={handleChange('billing_address_line2')}
@@ -169,7 +171,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label="City"
+                label={t.client.city}
                 fullWidth
                 value={formData.billing_city}
                 onChange={handleChange('billing_city')}
@@ -177,7 +179,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label="State"
+                label={t.client.state}
                 fullWidth
                 value={formData.billing_state}
                 onChange={handleChange('billing_state')}
@@ -185,7 +187,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label="ZIP/Postal Code"
+                label={t.client.postalCode}
                 fullWidth
                 value={formData.billing_zip}
                 onChange={handleChange('billing_zip')}
@@ -193,7 +195,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label="Country"
+                label={t.client.country}
                 fullWidth
                 value={formData.billing_country}
                 onChange={handleChange('billing_country')}
@@ -205,24 +207,24 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
 
           {/* Markup Settings */}
           <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            Pricing Configuration
+            {t.client.pricingConfiguration}
           </Typography>
           <Typography variant="body2" color="text.secondary" gutterBottom>
-            Additional markup specific to this client
+            {t.client.additionalMarkupDescription}
           </Typography>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 4 }}>
               <TextField
-                label="Quote Prefix"
+                label={t.client.quotePrefix}
                 fullWidth
                 value={formData.quote_prefix}
                 onChange={handleChange('quote_prefix')}
-                helperText="e.g., Q, NCT"
+                helperText={t.client.quotePrefixHelper}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
               <TextField
-                label="Additional Price Markup (%)"
+                label={t.client.additionalPriceMarkupPercent}
                 fullWidth
                 type="number"
                 value={formData.additional_price_markup}
@@ -231,7 +233,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
               <TextField
-                label="Additional Material Markup (%)"
+                label={t.client.additionalMaterialMarkupPercent}
                 fullWidth
                 type="number"
                 value={formData.additional_material_markup}
@@ -243,10 +245,10 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={handleCancel} color="inherit" disabled={saving}>
-          Cancel
+          {t.client.cancel}
         </Button>
         <Button onClick={handleSubmit} variant="contained" color="primary" disabled={saving}>
-          {saving ? 'Saving...' : 'Add Client'}
+          {saving ? t.client.saving : t.client.addClient}
         </Button>
       </DialogActions>
 

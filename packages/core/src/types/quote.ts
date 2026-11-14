@@ -247,3 +247,8 @@ export interface MultiBinResult {
 
 // Task type (for quote-related tasks)
 export type QuoteTaskType = 'auto' | 'custom';
+
+// Re-export Task types from ./task for convenience (consumers historically
+// imported them from ./quote before task.ts was split out).
+export type { Task, TaskPriority, TaskStatus, TaskCategory, CreateTaskInput, UpdateTaskInput, TaskStats } from './task';
+export type TaskType = QuoteTaskType;

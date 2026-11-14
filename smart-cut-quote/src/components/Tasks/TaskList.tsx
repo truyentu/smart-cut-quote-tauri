@@ -31,7 +31,7 @@ import {
 } from '../../services/database';
 import { populateAutoTasksForSentQuotes, cleanupOrphanedAutoTasks } from '../../services/database/taskMigrationHelper';
 import { fixTasksTableSchema } from '../../services/database/fixTasksTable';
-import type { Task, TaskPriority } from '../../types/quote';
+import type { Task, TaskPriority } from '@smart-cut/core/database/taskRepository';
 
 export default function TaskList() {
   const { t } = useI18n();

@@ -17,6 +17,7 @@ import {
 import CheckIcon from '@mui/icons-material/Check';
 import MaterialSelector from './MaterialSelector';
 import type { SplitPreviewMaterial } from '../../lib/dxf-converter/types';
+import { useI18n } from '../../i18n';
 
 interface SelectedMaterial {
   group: string;
@@ -60,6 +61,7 @@ export default function PartConfigurationPanel({
   isValid: isValidProp,
   isLoading = false,
 }: PartConfigurationPanelProps) {
+  const { t } = useI18n();
   // Calculate if configuration is valid
   const isValid =
     isValidProp !== undefined
@@ -86,7 +88,7 @@ export default function PartConfigurationPanel({
     <Paper
       elevation={0}
       sx={{
-        p: 2,
+        p: { xs: 1.25, xl: 2 },
         backgroundColor: '#f5f5f5',
         borderTop: '1px solid #e0e0e0',
       }}
@@ -95,19 +97,19 @@ export default function PartConfigurationPanel({
         sx={{
           display: 'flex',
           alignItems: 'flex-end',
-          gap: 2,
+          gap: { xs: 1.25, xl: 2 },
           flexWrap: 'wrap',
         }}
         onKeyPress={handleKeyPress}
       >
         {/* Material Selector */}
-        <Box sx={{ flex: '1 1 auto', minWidth: 400 }}>
+        <Box sx={{ flex: { xs: '1 1 100%', md: '1 1 320px', xl: '1 1 400px' }, minWidth: 0 }}>
           <Typography
             variant="caption"
             color="text.secondary"
             sx={{ mb: 0.5, display: 'block' }}
           >
-            Material Selection
+            {t.splitPreview.materialSelection}
           </Typography>
           <MaterialSelector
             materials={materials}
@@ -117,12 +119,12 @@ export default function PartConfigurationPanel({
           />
         </Box>
 
-        <Divider orientation="vertical" flexItem />
+        <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' } }} />
 
         {/* Quantity Input */}
         <Box sx={{ minWidth: 100 }}>
           <TextField
-            label="Quantity"
+            label={t.splitPreview.quantity}
             type="number"
             size="small"
             value={quantity}
@@ -144,11 +146,11 @@ export default function PartConfigurationPanel({
           disabled={!isValid || isLoading}
           startIcon={<CheckIcon />}
           sx={{
-            minWidth: 140,
+            minWidth: { xs: 120, xl: 140 },
             height: 40,
           }}
         >
-          {isLoading ? 'Applying...' : 'Apply to Part'}
+          {isLoading ? t.splitPreview.applying : t.splitPreview.applyToPart}
         </Button>
       </Box>
 
@@ -159,7 +161,7 @@ export default function PartConfigurationPanel({
           color="error"
           sx={{ mt: 1, display: 'block' }}
         >
-          Please select material (group, grade, and thickness) and enter quantity
+          {t.splitPreview.validationMessage}
         </Typography>
       )}
 
@@ -169,8 +171,7 @@ export default function PartConfigurationPanel({
         color="text.secondary"
         sx={{ mt: 1, display: 'block' }}
       >
-        Tip: Look at the text annotations in the original DXF to find suggested quantity
-        and material information.
+        {t.splitPreview.tipText}
       </Typography>
     </Paper>
   );

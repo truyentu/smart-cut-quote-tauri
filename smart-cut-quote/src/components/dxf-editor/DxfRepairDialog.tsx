@@ -149,6 +149,32 @@ function removeDuplicateCADEntities(
 
 // ============================================================================
 
+/**
+ * Get all coordinate points from a CADEntity for bounding box filtering
+ */
+function getEntityPoints(entity: CADEntity): { x: number; y: number }[] {
+  switch (entity.type) {
+    case 'LINE':
+      return [entity.start, entity.end];
+    case 'CIRCLE':
+      // Use bounding box corners of circle
+      return [
+        { x: entity.center.x - entity.radius, y: entity.center.y - entity.radius },
+        { x: entity.center.x + entity.radius, y: entity.center.y + entity.radius },
+      ];
+    case 'ARC':
+      // Use center and endpoints of arc
+      return [
+        { x: entity.center.x - entity.radius, y: entity.center.y - entity.radius },
+        { x: entity.center.x + entity.radius, y: entity.center.y + entity.radius },
+      ];
+    case 'POLYLINE':
+      return entity.vertices;
+    default:
+      return [];
+  }
+}
+
 // Re-export PartIsolationInfo for consumers
 export type { PartIsolationInfo } from '../../lib/dxf-editor/types';
 
@@ -318,16 +344,45 @@ export function DxfRepairDialog({
         };
       });
 
-      // Remove duplicate entities before loading into editor
-      // This fixes the bug where the same edge needs to be deleted 3 times
+      // DEBUG: Temporarily skip dedup to isolate whether dedup is causing missing edges
       const { entities: deduplicatedEntities, removedCount } = removeDuplicateCADEntities(cadEntities, 0.01);
       if (removedCount > 0) {
-        console.log(`🔧 Removed ${removedCount} duplicate entities from ${name}`);
+        console.log(`🔧 [DEDUP] Would remove ${removedCount} duplicate entities from ${name}`);
       }
+      console.log(`🔍 [DEBUG] cadEntities=${cadEntities.length}, afterDedup=${deduplicatedEntities.length}, removed=${removedCount}`);
+
+      // === DIAGNOSTIC: H9 (duplicate IDs) ===
+      {
+        const idMap: Record<string, number> = {};
+        for (const e of cadEntities) {
+          idMap[e.id] = (idMap[e.id] || 0) + 1;
+        }
+        const duplicateIds = Object.entries(idMap).filter(([, count]) => count > 1);
+        const uniqueCount = Object.keys(idMap).length;
+
+        const diagData = {
+          file: name,
+          totalEntities: cadEntities.length,
+          uniqueIds: uniqueCount,
+          duplicateIdCount: duplicateIds.length,
+          missingDueToReactDedup: cadEntities.length - uniqueCount,
+          duplicateSamples: duplicateIds.slice(0, 20).map(([id, count]) => ({ id, count })),
+        };
+        invoke('write_dxf_file', {
+          path: 'E:/DEV_CONTEXT_PROJECTs/smart-cut-quote-tauri/debug_output/diag_editor.json',
+          content: JSON.stringify(diagData, null, 2),
+        }).catch(err => console.error('[DIAG] Failed to write diag file:', err));
+      }
+      // === END DIAGNOSTIC ===
 
       // Store all entities (deduplicated) for merging when saving with Part Isolation
-      setAllOriginalEntities(deduplicatedEntities);
-      setEntities(deduplicatedEntities);
+      setAllOriginalEntities(cadEntities); // DEBUG: use raw, no dedup
+
+      // Show all entities in editor regardless of part isolation
+      // The editor displays "Editing Part N" label so user knows context.
+      // Filtering by bbox/IDs causes shared edges between adjacent parts to disappear.
+      // Validation false-positives from internal lines are handled by lineType filtering.
+      setEntities(cadEntities); // DEBUG: use raw, no dedup
     } catch (err) {
       console.error('Failed to load DXF file:', err);
       setError(err instanceof Error ? err.message : 'Failed to load DXF file');
@@ -357,7 +412,8 @@ export function DxfRepairDialog({
       // 1. Deleted entities would reappear due to ID mismatches after dedup
       // 2. Part Isolation bounding box didn't match after geometry changes
       //
-      // Now we simply save whatever is in the editor.
+      // When Part Isolation is active, editor shows ALL entities from the file.
+      // Save all repaired entities directly — no merge needed.
       entitiesToSave = repairedEntities;
 
       console.log('💾 Saving all repaired entities:', {
@@ -493,6 +549,8 @@ export function DxfRepairDialog({
               partIsolation={partIsolation}
               onSave={handleSave}
               onCancel={handleCancel}
+              width={window.innerWidth}
+              height={window.innerHeight}
             />
           </Box>
         )}

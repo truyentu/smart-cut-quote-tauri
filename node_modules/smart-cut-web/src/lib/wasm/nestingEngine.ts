@@ -5,6 +5,8 @@
  * It handles initialization and provides a clean API for the frontend.
  */
 
+import { buildExteriorMap, injectHolesIntoSvg } from './svgHoleInjector';
+
 // WASM module interface
 interface WasmModule {
   greet(name: string): string;
@@ -204,7 +206,7 @@ export async function runNesting(
 
   try {
     // Step 1: Convert DXF files to sparrow JSON format using @smart-cut/core
-    const sparrowInput = await convertToSparrowFormat(files, config);
+    const { sparrowJson: sparrowInput, holesMap } = await convertToSparrowFormat(files, config);
 
     console.log('🔍 Sparrow input items count:', sparrowInput?.items?.length || 'N/A',
       'from', files.length, 'DXF files');
@@ -237,8 +239,9 @@ export async function runNesting(
     console.log('📦 Calling WASM nesting engine...');
 
     // Step 3: Call WASM function
+    const sparrowJsonString = JSON.stringify(sparrowInput);
     const resultJson = wasmModule.run_nesting_wasm(
-      JSON.stringify(sparrowInput),
+      sparrowJsonString,
       JSON.stringify(wasmConfig)
     );
 
@@ -283,6 +286,18 @@ export async function runNesting(
       };
     }
 
+    // Post-process: inject holes into SVG
+    if (holesMap.size > 0) {
+      console.log(`🕳️ Injecting holes for ${holesMap.size} items into SVG...`);
+      const exteriorMap = buildExteriorMap(sparrowJsonString);
+      result.svg = injectHolesIntoSvg(
+        result.svg,
+        holesMap,
+        result.placements,
+        exteriorMap
+      );
+    }
+
     console.log('✅ Nesting completed:', {
       utilization: result.utilization,
       computationTime: result.computationTimeSecs,
@@ -301,27 +316,48 @@ export async function runNesting(
  *
  * Uses the core DXF converter to extract geometry from DXF content
  */
-async function convertToSparrowFormat(files: DxfFileData[], config: NestingConfig) {
+async function convertToSparrowFormat(files: DxfFileData[], config: NestingConfig): Promise<{
+  sparrowJson: { name: string; items: any[]; strip_height: number };
+  holesMap: Map<number, [number, number][][]>;
+}> {
   // Separate files: those with pre-extracted polygons vs raw DXF
   const preExtracted = files.filter(f => f.partPolygon?.exterior?.length);
   const rawDxf = files.filter(f => !f.partPolygon?.exterior?.length);
 
   let sparrowItems: any[] = [];
+  const holesMap = new Map<number, [number, number][][]>();
 
   // 1. Build sparrow items directly from pre-extracted polygons (multi-part splits)
   for (const file of preExtracted) {
     const poly = file.partPolygon!;
+    const holes = poly.holes || [];
+    const itemId = sparrowItems.length;
+
+    let shape: any;
+    if (holes.length > 0) {
+      shape = {
+        type: 'polygon',
+        data: {
+          outer: poly.exterior,
+          inner: holes,
+        },
+      };
+      holesMap.set(itemId, holes);
+    } else {
+      shape = {
+        type: 'simple_polygon',
+        data: poly.exterior,
+      };
+    }
+
     sparrowItems.push({
-      id: sparrowItems.length,
+      id: itemId,
       demand: file.quantity,
       dxf: file.id,
       allowed_orientations: [0.0, 90.0, 180.0, 270.0],
-      shape: {
-        type: 'simple_polygon',
-        data: poly.exterior,
-      },
+      shape,
     });
-    console.log(`  ✓ Pre-extracted polygon for "${file.name}": ${poly.exterior.length} points, qty=${file.quantity}`);
+    console.log(`  ✓ Pre-extracted polygon for "${file.name}": ${poly.exterior.length} points, holes=${holes.length}, qty=${file.quantity}`);
   }
 
   // 2. Convert raw DXF files through the converter
@@ -341,7 +377,15 @@ async function convertToSparrowFormat(files: DxfFileData[], config: NestingConfi
     if (result.success && result.json) {
       // Re-number IDs to continue from pre-extracted items
       for (const item of result.json.items) {
-        item.id = sparrowItems.length;
+        const newId = sparrowItems.length;
+        // Re-map holes from original converter item ID to new consecutive ID
+        if (result.holesMap) {
+          const originalHoles = result.holesMap.get(item.id);
+          if (originalHoles && originalHoles.length > 0) {
+            holesMap.set(newId, originalHoles as [number, number][][]);
+          }
+        }
+        item.id = newId;
         sparrowItems.push(item);
       }
     } else if (preExtracted.length === 0) {
@@ -357,9 +401,12 @@ async function convertToSparrowFormat(files: DxfFileData[], config: NestingConfi
 
   // Build final sparrow JSON
   return {
-    name: 'dxf_conversion',
-    items: sparrowItems,
-    strip_height: config.stripHeight || 6000,
+    sparrowJson: {
+      name: 'dxf_conversion',
+      items: sparrowItems,
+      strip_height: config.stripHeight || 6000,
+    },
+    holesMap,
   };
 }
 

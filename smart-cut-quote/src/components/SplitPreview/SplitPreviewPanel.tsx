@@ -140,7 +140,7 @@ export default function SplitPreviewPanel({
       </Box>
 
       {/* Split Panels */}
-      <Box sx={{ flex: 1, minHeight: 300 }}>
+      <Box sx={{ flex: 1, minHeight: { xs: 220, xl: 300 } }}>
         <PanelGroup direction="horizontal">
           {/* Left Panel: Selected Part */}
           <Panel defaultSize={50} minSize={25}>
@@ -174,7 +174,7 @@ export default function SplitPreviewPanel({
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  p: 2,
+                  p: { xs: 1, xl: 2 },
                   overflow: 'auto',
                 }}
               >
@@ -184,8 +184,8 @@ export default function SplitPreviewPanel({
                   holes={selectedPart.holes}
                   internalLines={selectedPart.internalLines}
                   boundingBox={selectedPart.boundingBox}
-                  width={280}
-                  height={280}
+                  width={240}
+                  height={240}
                   showDimensions={false}
                   showHideInternalToggle={true}
                 />

@@ -6,6 +6,7 @@
  */
 
 import type { DxfEntity, ValidationIssue } from '../types/dxfHealing';
+import { isAnnotationLineType } from '../lib/dxf-converter/lineClassifier';
 
 /**
  * Bounding box interface for calculating adaptive tolerance
@@ -127,6 +128,11 @@ function checkOpenContours(entities: DxfEntity[], modelBbox: BoundingBox): Valid
   for (const entity of entities) {
     // Only check polylines (not lines, arcs, circles)
     if (entity.type !== 'POLYLINE' && entity.type !== 'LWPOLYLINE') {
+      continue;
+    }
+
+    // Skip annotation/internal lines (CENTER, HIDDEN, etc.) — they are intentionally open
+    if (isAnnotationLineType(entity.metadata?.lineType)) {
       continue;
     }
 
@@ -503,11 +509,14 @@ function checkContourConnectivity(entities: DxfEntity[], modelBbox: BoundingBox)
 
   // Filter out closed entities (circles, closed polylines) - they don't need connectivity check
   // Also filter out zero/near-zero length entities (degenerate point-like LINEs) - they are CAD artifacts
+  // Also filter out annotation/internal lines (CENTER, HIDDEN, etc.) - they are intentionally open
   const openEntities = entities.filter(e => {
     if (e.type === 'CIRCLE') return false;
     if (e.metadata.closed) return false;
     // Skip degenerate entities (zero-length lines, point-like entities)
     if (e.metadata.length < 0.01) return false;
+    // Skip annotation lines
+    if (isAnnotationLineType(e.metadata?.lineType)) return false;
     return true;
   });
 

@@ -14,11 +14,18 @@ import { useI18n } from '../../i18n';
 
 const StepperContainer = styled(Box)(({ theme }) => ({
   display: 'flex',
-  justifyContent: 'space-evenly',
+  justifyContent: 'center',
   alignItems: 'center',
-  padding: theme.spacing(3, 6),
+  gap: theme.spacing(1),
+  padding: theme.spacing(1, 2),
   backgroundColor: '#f8f9fa',
   borderBottom: '1px solid #e0e0e0',
+  overflowX: 'auto',
+  overflowY: 'hidden',
+  [theme.breakpoints.up('xl')]: {
+    padding: theme.spacing(1.5, 4),
+    gap: theme.spacing(2),
+  },
 }));
 
 const StepItem = styled(Box, {
@@ -29,7 +36,7 @@ const StepItem = styled(Box, {
     flexDirection: 'column',
     alignItems: 'center',
     cursor: 'pointer',
-    padding: '8px 16px',
+    padding: '4px 10px',
     borderRadius: '8px',
     transition: 'all 0.2s ease',
     opacity: active ? 1 : completed ? 0.8 : 0.4,
@@ -42,38 +49,52 @@ const StepItem = styled(Box, {
 
 const IconWrapper = styled(Box, {
   shouldForwardProp: (prop) => prop !== 'active',
-})<{ active?: boolean }>(({ active }) => ({
-  width: 72,
-  height: 72,
+})<{ active?: boolean }>(({ active, theme }) => ({
+  width: 44,
+  height: 44,
   borderRadius: '50%',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
   backgroundColor: active ? '#1976d2' : '#e0e0e0',
   color: active ? '#fff' : '#666',
-  marginBottom: 8,
+  marginBottom: 4,
   transition: 'all 0.2s ease',
   '& svg': {
-    fontSize: 36,
+    fontSize: 24,
+  },
+  [theme.breakpoints.up('xl')]: {
+    width: 56,
+    height: 56,
+    marginBottom: 6,
+    '& svg': {
+      fontSize: 30,
+    },
   },
 }));
 
 const StepLabel = styled('span', {
   shouldForwardProp: (prop) => prop !== 'active',
 })<{ active?: boolean }>(({ active }) => ({
-  fontSize: 14,
+  fontSize: 12,
   fontWeight: active ? 600 : 400,
   color: active ? '#1976d2' : '#666',
+  whiteSpace: 'nowrap',
 }));
 
 const Connector = styled(Box, {
   shouldForwardProp: (prop) => prop !== 'completed',
-})<{ completed?: boolean }>(({ completed }) => ({
-  width: 120,
+})<{ completed?: boolean }>(({ completed, theme }) => ({
+  width: 72,
   height: 3,
   backgroundColor: completed ? '#1976d2' : '#e0e0e0',
-  margin: '0 16px',
-  marginBottom: 32,
+  margin: '0 8px',
+  marginBottom: 24,
+  [theme.breakpoints.up('xl')]: {
+    width: 120,
+    margin: '0 16px',
+    marginBottom: 28,
+  },
 }));
 
 export default function Stepper() {

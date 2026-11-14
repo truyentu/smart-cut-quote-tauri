@@ -17,6 +17,8 @@ import { useI18n } from '../../i18n';
 import { EditorCanvas } from './EditorCanvas';
 import { Toolbar, SettingsPanel, StatusBar } from './ui';
 import type { DxfRepairEditorProps, Point2D } from '../../lib/dxf-editor/types';
+import { getLastGapDebugLog } from '@smart-cut/core/lib/dxf-editor/geometry/gapDetector';
+import { invoke } from '@tauri-apps/api/core';
 
 const SIDEBAR_WIDTH = 320;
 
@@ -53,13 +55,26 @@ export function DxfRepairEditor({
   useEffect(() => {
     if (initialEntities && initialEntities.length > 0) {
       setEntities(initialEntities);
-      // Zoom to fit after loading
-      setTimeout(() => zoomToFit(), 100);
+      // Zoom to fit after loading — pass actual canvas dimensions
+      const cw = width - (sidebarOpen ? SIDEBAR_WIDTH : 0);
+      const ch = height - 80;
+      setTimeout(() => zoomToFit(cw, ch), 100);
+
+      // DEBUG: write gap detector log after error detection runs (500ms delay)
+      setTimeout(() => {
+        const log = getLastGapDebugLog();
+        if (log) {
+          invoke('write_debug_log', {
+            path: 'E:/DEV_CONTEXT_PROJECTs/smart-cut-quote-tauri/debug_output/gap_detector_debug.json',
+            content: JSON.stringify(log, null, 2),
+          }).catch((e) => console.warn('[GAP DEBUG] Failed to write log:', e));
+        }
+      }, 500);
     }
 
     // Cleanup on unmount
     return () => reset();
-  }, [initialEntities, setEntities, zoomToFit, reset]);
+  }, [initialEntities, setEntities, zoomToFit, reset, width, height, sidebarOpen]);
 
   // Handle save - moved before keyboard shortcuts useEffect
   const handleSave = useCallback(() => {
@@ -122,9 +137,12 @@ export function DxfRepairEditor({
         case 'g':
           toggleGrid();
           break;
-        case 'f':
-          zoomToFit();
+        case 'f': {
+          const cw = width - (sidebarOpen ? SIDEBAR_WIDTH : 0);
+          const ch = height - 80;
+          zoomToFit(cw, ch);
           break;
+        }
         case 'escape':
           setActiveTool('select');
           break;
@@ -133,7 +151,7 @@ export function DxfRepairEditor({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [setActiveTool, selectedIds, deleteEntities, undo, redo, toggleSnap, toggleGrid, zoomToFit, handleSave]);
+  }, [setActiveTool, selectedIds, deleteEntities, undo, redo, toggleSnap, toggleGrid, zoomToFit, handleSave, width, height, sidebarOpen]);
 
   // Zoom controls
   const handleZoomIn = useCallback(() => {
@@ -218,7 +236,7 @@ export function DxfRepairEditor({
       <Toolbar
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
-        onZoomFit={zoomToFit}
+        onZoomFit={() => zoomToFit(canvasWidth, canvasHeight)}
       />
 
       {/* Main Content */}

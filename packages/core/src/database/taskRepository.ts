@@ -4,7 +4,28 @@
  */
 
 import { query, execute } from './connection';
-import type { Task, TaskType, TaskPriority, TaskStatus } from '../types/quote';
+import type { QuoteTaskType } from '../types/quote';
+
+// Local Task shape used by this DB-backed repository.
+// Not to be confused with the richer `Task` in types/task.ts which is used by
+// the in-memory task management UI.
+export type TaskType = QuoteTaskType;
+export type TaskPriority = 'low' | 'medium' | 'high';
+export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
+
+export interface Task {
+  id: string;
+  type: TaskType;
+  title: string;
+  description?: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  quoteId?: string;
+  quoteName?: string;
+  clientName?: string;
+  createdAt: Date;
+  completedAt?: Date;
+}
 
 // Database row type
 interface TaskRow {

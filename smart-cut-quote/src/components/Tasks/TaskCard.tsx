@@ -19,7 +19,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import WarningIcon from '@mui/icons-material/Warning';
-import type { Task } from '../../types/quote';
+import type { Task } from '@smart-cut/core/database/taskRepository';
 
 interface TaskCardProps {
   task: Task;

@@ -150,7 +150,7 @@ export default function Nesting() {
         setSelectedBatchIndex(batchedResult.batches.indexOf(firstSuccess));
         setError(null);
       } else {
-        setError('All batches failed to nest');
+        setError(t.nesting.allBatchesFailed);
       }
 
       // Report partial failures
@@ -159,7 +159,7 @@ export default function Nesting() {
         console.warn(`${failed.length} batch(es) failed:`, failed.map((b) => b.batchKey));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nesting failed');
+      setError(err instanceof Error ? err.message : t.nesting.nestingFailed);
     } finally {
       setLoading(false);
     }
@@ -221,7 +221,7 @@ export default function Nesting() {
       setTimeout(() => setApplySuccess(false), 5000);
     } catch (err: any) {
       console.error('Failed to apply nesting to quote:', err);
-      setError(err.message || 'Failed to apply nesting result');
+      setError(err.message || t.nesting.failedApplyNesting);
     } finally {
       setApplying(false);
     }
@@ -262,15 +262,15 @@ export default function Nesting() {
   }
 
   return (
-    <Box>
-      <Typography variant="h4" gutterBottom>
+    <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <Typography variant="h4" gutterBottom sx={{ flexShrink: 0 }}>
         {t.nesting.title}
       </Typography>
 
-      <Box sx={{ display: 'flex', gap: 2, mt: 2, height: 'calc(100vh - 300px)' }}>
+      <Box sx={{ display: 'flex', gap: { xs: 1.5, xl: 2 }, mt: 1, flex: 1, minHeight: 0, overflow: 'hidden' }}>
         {/* Left: Controls and file list */}
-        <Paper sx={{ width: 350, p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <Typography variant="h6">Nesting Parameters</Typography>
+        <Paper sx={{ width: { xs: 300, xl: 350 }, flexShrink: 0, p: { xs: 1.5, xl: 2 }, display: 'flex', flexDirection: 'column', gap: { xs: 1.25, xl: 2 }, minHeight: 0 }}>
+          <Typography variant="h6">{t.nesting.nestingParameters}</Typography>
 
           <TextField
             label={t.nesting.sheetHeight}
@@ -282,7 +282,7 @@ export default function Nesting() {
           />
 
           <TextField
-            label="Part Spacing (mm)"
+            label={t.nesting.partSpacingMm}
             type="number"
             value={partSpacing}
             onChange={(e) => setPartSpacing(Number(e.target.value))}
@@ -297,7 +297,7 @@ export default function Nesting() {
             onChange={(e) => setTimeLimit(Number(e.target.value))}
             fullWidth
             disabled={loading}
-            helperText="Lower = faster, higher = better optimization"
+            helperText={t.nesting.timeLimitHelper}
           />
 
           {/* Optimization Mode */}
@@ -336,15 +336,14 @@ export default function Nesting() {
                 size="small"
                 disabled={loading}
                 sx={{ mt: 1 }}
-                helperText="Max width per sheet"
+                helperText={t.nesting.sheetWidthHelper}
               />
             )}
           </Box>
 
           {nestingResult && nestingSvgUrl && (
             <Alert severity="success" sx={{ mb: 1 }}>
-              ✅ Nesting result loaded from Part Library ({(nestingResult.utilization * 100).toFixed(1)}% utilization).
-              You can use it or recalculate with different parameters.
+              ✅ {t.nesting.nestingResultLoaded.replace('{percent}', (nestingResult.utilization * 100).toFixed(1))}
             </Alert>
           )}
 
@@ -356,7 +355,7 @@ export default function Nesting() {
             disabled={loading}
             startIcon={loading ? <CircularProgress size={20} /> : <PlayArrowIcon />}
           >
-            {loading ? 'Processing...' : (nestingResult ? 'Recalculate' : t.nesting.runNesting)}
+            {loading ? t.nesting.processing : (nestingResult ? t.nesting.recalculate : t.nesting.runNesting)}
           </Button>
 
           {error && (
@@ -394,7 +393,7 @@ export default function Nesting() {
                 disabled={applying || !nestingResult}
                 startIcon={applying ? <CircularProgress size={20} /> : <SaveIcon />}
               >
-                {applying ? 'Applying...' : t.nesting.applyToQuote}
+                {applying ? t.nesting.applying : t.nesting.applyToQuote}
               </Button>
 
               {applySuccess && (
@@ -407,7 +406,7 @@ export default function Nesting() {
 
           <Divider />
 
-          <Typography variant="h6">Files to Nest ({selectedFiles.length})</Typography>
+          <Typography variant="h6">{t.nesting.filesToNest} ({selectedFiles.length})</Typography>
           {batchedNestingResults && batchedNestingResults.length > 1 && (
             <Typography variant="caption" color="text.secondary">
               {batchedNestingResults.length} {t.nesting.batches}
@@ -419,7 +418,7 @@ export default function Nesting() {
                 <ListItem key={file.id}>
                   <ListItemText
                     primary={file.name}
-                    secondary={`Quantity: ${file.quantity}`}
+                    secondary={`${t.nesting.quantity}: ${file.quantity}`}
                   />
                 </ListItem>
               ))}
@@ -428,7 +427,7 @@ export default function Nesting() {
         </Paper>
 
         {/* Right: SVG Viewer + Multi-Bin Results */}
-        <Paper sx={{ flex: 1, p: 2, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <Paper sx={{ flex: 1, minWidth: 0, p: { xs: 1.5, xl: 2 }, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
             <Typography variant="h6">
               {t.nesting.title}
@@ -448,7 +447,7 @@ export default function Nesting() {
                 pb: 1,
                 mb: 1,
                 borderBottom: '1px solid #e0e0e0',
-                minHeight: 200,
+                minHeight: { xs: 150, xl: 200 },
                 alignItems: 'flex-start',
                 '&::-webkit-scrollbar': { height: 6 },
                 '&::-webkit-scrollbar-thumb': { bgcolor: '#ccc', borderRadius: 3 },
@@ -498,18 +497,18 @@ export default function Nesting() {
               scrollButtons="auto"
               sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}
             >
-              <Tab label="Full Strip" value={0} />
+              <Tab label={t.nesting.fullStrip} value={0} />
               {nestingResult.multiBinResult.bins.map((bin, idx) => (
                 <Tab
                   key={idx}
-                  label={`Sheet ${idx + 1} (${(bin.utilization * 100).toFixed(0)}%)`}
+                  label={`${t.nesting.sheet} ${idx + 1} (${(bin.utilization * 100).toFixed(0)}%)`}
                   value={idx + 1}
                 />
               ))}
             </Tabs>
           )}
 
-          <Box sx={{ flexGrow: 1, minHeight: 300, position: 'relative' }}>
+          <Box sx={{ flexGrow: 1, minHeight: { xs: 220, xl: 300 }, position: 'relative' }}>
             <SvgViewer svgPath={nestingSvgUrl || ''} />
           </Box>
 
@@ -517,12 +516,12 @@ export default function Nesting() {
           {nestingResult?.multiBinResult && (
             <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.50', borderRadius: 1 }}>
               <Typography variant="body2" color="text.secondary">
-                <strong>Multi-Bin:</strong>{' '}
+                <strong>{t.nesting.multiBin}:</strong>{' '}
                 {nestingResult.multiBinResult.totalSheets} {t.nesting.sheets},{' '}
                 {t.nesting.overallUtilization}: {(nestingResult.multiBinResult.overallUtilization * 100).toFixed(1)}%
                 {nestingResult.multiBinResult.unplacedItemIds.length > 0 && (
                   <Chip
-                    label={`${nestingResult.multiBinResult.unplacedItemIds.length} unplaced`}
+                    label={`${nestingResult.multiBinResult.unplacedItemIds.length} ${t.nesting.unplaced}`}
                     color="warning"
                     size="small"
                     sx={{ ml: 1 }}
@@ -535,7 +534,7 @@ export default function Nesting() {
       </Box>
 
       {/* Navigation buttons */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 3 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: { xs: 1.5, xl: 3 }, flexShrink: 0 }}>
         <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={handleBack}>
           {t.common.back}
         </Button>

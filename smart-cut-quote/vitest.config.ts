@@ -18,6 +18,7 @@ export default defineConfig({
     exclude: ['node_modules', 'src-tauri'],
     // Mock Tauri APIs by default
     alias: {
+      '@tauri-apps/api/core': path.resolve(__dirname, './src/test/mocks/tauri-core.ts'),
       '@tauri-apps/api': path.resolve(__dirname, './src/test/mocks/tauri.ts'),
       '@tauri-apps/plugin-sql': path.resolve(__dirname, './src/test/mocks/tauri-sql.ts'),
     },

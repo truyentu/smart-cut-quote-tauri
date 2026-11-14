@@ -80,8 +80,17 @@ export default function FileListGrid({ selectedFileId, onSelectFile }: FileListG
 
       // Validate
       try {
-        const parsedDxf = await parseDxfFile(file.path);
-        const issues = validateEntities(parsedDxf.entities);
+        // For multi-part files, read original file and filter to only this part's entities
+        const filePath = file.isFromMultiPart && file.originalFilePath ? file.originalFilePath : file.path;
+        const parsedDxf = await parseDxfFile(filePath);
+
+        let entitiesToValidate = parsedDxf.entities;
+        if (file.isFromMultiPart && file.originalEntityIds && file.originalEntityIds.length > 0) {
+          const partEntityIdSet = new Set(file.originalEntityIds);
+          entitiesToValidate = parsedDxf.entities.filter(e => partEntityIdSet.has(e.id));
+        }
+
+        const issues = validateEntities(entitiesToValidate);
         const hasErrors = issues.some(issue => issue.severity === 'ERROR');
         const disconnectedIssue = issues.find(issue => issue.type === 'DISCONNECTED_CONTOUR');
         const hasDisconnectedContour = !!disconnectedIssue;

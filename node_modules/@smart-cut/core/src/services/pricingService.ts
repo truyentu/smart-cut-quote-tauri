@@ -179,6 +179,8 @@ export function calculateTotalCost(
   const total = subtotal + tax;
 
   return {
+    // Legacy flat shape — cast to QuoteSummary for back-compat. Consumers
+    // have migrated to pricingServiceV2 which emits the new shape natively.
     materialCost: Math.round(totalMaterialCost * 100) / 100,
     cuttingCost: Math.round(totalCuttingCost * 100) / 100,
     operationsCost: Math.round(totalOperationsCost * 100) / 100,
@@ -186,7 +188,7 @@ export function calculateTotalCost(
     subtotal: Math.round(subtotal * 100) / 100,
     tax: Math.round(tax * 100) / 100,
     total: Math.round(total * 100) / 100,
-  };
+  } as unknown as QuoteSummary;
 }
 
 /**
@@ -270,6 +272,8 @@ export function calculateTotalCostForBatches(
   const total = subtotal + tax;
 
   return {
+    // Legacy flat shape — cast to QuoteSummary for back-compat. Consumers
+    // have migrated to pricingServiceV2 which emits the new shape natively.
     materialCost: Math.round(totalMaterialCost * 100) / 100,
     cuttingCost: Math.round(totalCuttingCost * 100) / 100,
     operationsCost: Math.round(totalOperationsCost * 100) / 100,
@@ -277,7 +281,7 @@ export function calculateTotalCostForBatches(
     subtotal: Math.round(subtotal * 100) / 100,
     tax: Math.round(tax * 100) / 100,
     total: Math.round(total * 100) / 100,
-  };
+  } as unknown as QuoteSummary;
 }
 
 /**
@@ -293,6 +297,7 @@ export const MOCK_MATERIALS: Material[] = [
     density: 7850, // kg/m³
     cuttingSpeed: 3000, // mm/min
     pierceCost: 0.5, // $ per pierce
+    cutPricePerMeter: 0,
   },
   {
     id: 'steel-stainless-3mm',
@@ -303,6 +308,7 @@ export const MOCK_MATERIALS: Material[] = [
     density: 8000,
     cuttingSpeed: 2000,
     pierceCost: 0.75,
+    cutPricePerMeter: 0,
   },
   {
     id: 'aluminum-5mm',
@@ -313,6 +319,7 @@ export const MOCK_MATERIALS: Material[] = [
     density: 2700,
     cuttingSpeed: 4000,
     pierceCost: 0.3,
+    cutPricePerMeter: 0,
   },
 ];
 

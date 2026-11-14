@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SmartCut License Admin</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">SmartCut License Server</p>
+          <h1>Quản lý bản quyền</h1>
+          <p class="muted">Tạo key, theo dõi hạn dùng, copy nhanh và thu hồi license từ Cloudflare Worker.</p>
+        </div>
+        <div class="hero-actions">
+          <button id="testConnectionBtn" class="ghost">Kiểm tra kết nối</button>
+          <button id="refreshBtn">Tải lại danh sách</button>
+        </div>
+      </section>
+
+      <section id="connectionBanner" class="banner neutral">Đang kiểm tra kết nối...</section>
+
+      <section class="stats-grid" aria-label="Thống kê license">
+        <article class="stat-card">
+          <span>Tổng key</span>
+          <strong id="statTotal">0</strong>
+        </article>
+        <article class="stat-card">
+          <span>Đang hoạt động</span>
+          <strong id="statActive">0</strong>
+        </article>
+        <article class="stat-card">
+          <span>Sắp hết hạn 14 ngày</span>
+          <strong id="statExpiring">0</strong>
+        </article>
+        <article class="stat-card danger">
+          <span>Đã khóa/hết hạn</span>
+          <strong id="statBlocked">0</strong>
+        </article>
+      </section>
+
+      <section class="workspace">
+        <form id="createForm" class="panel create-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Cấp key mới</p>
+              <h2>Tạo license</h2>
+            </div>
+            <button type="submit">Tạo key</button>
+          </div>
+
+          <label>
+            Email khách hàng
+            <input name="email" type="email" placeholder="khach@example.com" required />
+          </label>
+          <label>
+            Tên khách hàng
+            <input name="name" type="text" placeholder="Nguyễn Văn A" />
+          </label>
+          <div class="form-row">
+            <label>
+              Gói
+              <select name="plan">
+                <option value="monthly">Monthly - 10 USD/tháng</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+                <option value="trial">Trial</option>
+              </select>
+            </label>
+            <label>
+              Số ngày
+              <input name="days" type="number" min="1" max="3650" value="30" required />
+            </label>
+          </div>
+          <label>
+            Số máy tối đa
+            <input name="max_machines" type="number" min="1" max="20" value="1" required />
+          </label>
+          <label>
+            Ghi chú
+            <textarea name="notes" rows="4" placeholder="Ví dụ: khách xưởng A, thanh toán qua chuyển khoản..."></textarea>
+          </label>
+          <p class="hint">Admin secret chỉ nằm ở local server, không gửi xuống browser.</p>
+        </form>
+
+        <section class="panel list-panel">
+          <div class="panel-heading list-heading">
+            <div>
+              <p class="eyebrow">Danh sách</p>
+              <h2>License keys</h2>
+            </div>
+            <div class="filters">
+              <input id="searchInput" type="search" placeholder="Tìm email, tên, key..." />
+              <select id="statusFilter">
+                <option value="all">Tất cả</option>
+                <option value="active">Đang hoạt động</option>
+                <option value="expiring">Sắp hết hạn</option>
+                <option value="expired">Hết hạn</option>
+                <option value="revoked">Đã revoke</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Trạng thái</th>
+                  <th>Key</th>
+                  <th>Khách hàng</th>
+                  <th>Gói</th>
+                  <th>Hạn dùng</th>
+                  <th>Máy</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="licenseRows">
+                <tr>
+                  <td colspan="7" class="empty">Đang tải...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>

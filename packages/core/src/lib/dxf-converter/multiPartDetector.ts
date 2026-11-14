@@ -150,25 +150,33 @@ export class MultiPartDetector {
     console.log(`  MultiPartDetector: Found ${clusters.length} clusters`);
 
     // Step 4: For each cluster, classify exterior vs holes
+    // Then merge adjacent parts within the same cluster
     const parts: DetectedPart[] = [];
     let partIdCounter = 0;
 
     for (const cluster of clusters) {
+      let clusterParts: DetectedPart[];
+
       if (cluster.length === 1) {
         // Single contour = simple part without holes
-        const simpleParts = extractSimpleParts(cluster);
-        for (const part of simpleParts) {
-          part.id = partIdCounter++;
-          parts.push(part);
-        }
+        clusterParts = extractSimpleParts(cluster);
       } else {
         // Multiple contours = need containment analysis
         const hierarchy = buildContainmentHierarchy(cluster);
-        const clusterParts = extractPartsFromHierarchy(hierarchy);
-        for (const part of clusterParts) {
-          part.id = partIdCounter++;
-          parts.push(part);
-        }
+        clusterParts = extractPartsFromHierarchy(hierarchy);
+      }
+
+      // Merge adjacent parts within this cluster
+      // (e.g., 2 touching sub-rectangles forming 1 panel)
+      clusterParts = this.mergeAdjacentParts(clusterParts);
+
+      // Merge nested parts (depth=2 "islands") back into the containing part
+      // In CNC cutting context, islands inside holes are still part of the same panel
+      clusterParts = this.mergeNestedPartsIntoParent(clusterParts);
+
+      for (const part of clusterParts) {
+        part.id = partIdCounter++;
+        parts.push(part);
       }
     }
 
@@ -204,7 +212,9 @@ export class MultiPartDetector {
         partsWithHoles,
       },
       originalDxfData,
-    };
+      _debugUnclusteredInfo: (this as any)._debugUnclusteredInfo,
+      _debugUnclusteredCount: (this as any)._debugUnclusteredCount,
+    } as any;
   }
 
   /**
@@ -548,7 +558,7 @@ export class MultiPartDetector {
 
     contours.forEach((contour, contourIdx) => {
       const entityIds = contour.entities.map((e, idx) =>
-        e.handle || `entity-${contourIdx}-${idx}`
+        e.handle ? `handle-${e.handle}` : `entity-${contourIdx}-${idx}`
       );
       contourToEntities.set(contourIdx, entityIds);
     });
@@ -810,19 +820,19 @@ export class MultiPartDetector {
     // Build spatial index
     const spatialIndex = SpatialIndex.fromContours(contours);
 
-    // For each contour, find contours it contains or is contained by
+    // For each contour, find contours it contains or is contained by (or adjacent to)
     for (let i = 0; i < n; i++) {
       const contourA = contours[i];
 
-      // Search for potentially related contours (overlapping bounding boxes)
-      const candidates = spatialIndex.search(contourA.boundingBox);
+      // Search with expansion to also catch adjacent/touching bounding boxes
+      const candidates = spatialIndex.searchExpanded(contourA.boundingBox, 2.0);
 
       for (const j of candidates) {
         if (j <= i) continue; // Avoid duplicate checks
 
         const contourB = contours[j];
 
-        // Check containment relationship
+        // Check containment or adjacency relationship
         if (this.contoursAreRelated(contourA, contourB)) {
           uf.union(i, j);
         }
@@ -837,11 +847,52 @@ export class MultiPartDetector {
       clusters.push(indices.map((i) => contours[i]));
     }
 
+    // Debug: log cluster sizes
+    const sortedSizes = clusters.map(c => c.length).sort((a, b) => b - a);
+    console.log(`  clusterContours: ${clusters.length} clusters, top sizes: [${sortedSizes.slice(0, 10).join(', ')}]`);
+    // Log the largest cluster's contour areas
+    if (clusters.length > 0) {
+      const largest = clusters.reduce((a, b) => a.length > b.length ? a : b);
+      const largeContours = largest.filter(c => c.area > 100000);
+      console.log(`  Largest cluster: ${largest.length} contours, ${largeContours.length} large (area>100000)`);
+    }
+
+    // Debug: find contours that SHOULD be inside large rects but aren't clustered with them
+    const largeRects = contours.filter(c => c.area > 1000000);
+    if (largeRects.length > 0) {
+      let unclustered = 0;
+      const debugLines: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const c = contours[i];
+        if (c.area > 1000000) continue;
+        for (const lr of largeRects) {
+          if (bboxContains(lr.boundingBox, c.boundingBox)) {
+            const lrIdx = contours.indexOf(lr);
+            if (!uf.connected(i, lrIdx)) {
+              unclustered++;
+              if (unclustered <= 10) {
+                const pipResult = pointInPolygon(c.polygon[0], lr.polygon);
+                debugLines.push(`contour[${i}] origIdx=${c.originalIndex} (${c.boundingBox.width.toFixed(1)}x${c.boundingBox.height.toFixed(1)} at ${c.boundingBox.minX.toFixed(1)},${c.boundingBox.minY.toFixed(1)}) inside largeRect[${lrIdx}] origIdx=${lr.originalIndex} bbox BUT NOT clustered. pointInPolygon(polygon[0]=(${c.polygon[0][0].toFixed(2)}, ${c.polygon[0][1].toFixed(2)}), largeRect)=${pipResult}, largeRect.polygon.length=${lr.polygon.length}, largeRect.polygon[0..3]=${lr.polygon.slice(0,4).map(p => `(${p[0].toFixed(1)},${p[1].toFixed(1)})`).join(' ')}`);
+              }
+            }
+            break;
+          }
+        }
+      }
+      if (unclustered > 0) {
+        console.log(`  DEBUG: ${unclustered} contours inside large rects but NOT clustered with them`);
+        debugLines.forEach(l => console.log(`    ${l}`));
+        // Store for external access
+        (this as any)._debugUnclusteredInfo = debugLines;
+        (this as any)._debugUnclusteredCount = unclustered;
+      }
+    }
+
     return clusters;
   }
 
   /**
-   * Check if 2 contours are related (one contains the other)
+   * Check if 2 contours are related (one contains the other, OR they share an edge)
    */
   private contoursAreRelated(
     a: ContourWithMetadata,
@@ -861,7 +912,279 @@ export class MultiPartDetector {
       }
     }
 
+    // Check if A and B are adjacent (share an edge)
+    if (this.contoursShareEdge(a, b)) {
+      return true;
+    }
+
     return false;
+  }
+
+  /**
+   * Check if 2 contours share an edge (are touching/adjacent)
+   *
+   * Two contours share an edge when their bounding boxes touch along one axis
+   * and overlap substantially on the other axis.
+   * This handles the case of 2 sub-rectangles forming a single panel.
+   */
+  private contoursShareEdge(
+    a: ContourWithMetadata,
+    b: ContourWithMetadata
+  ): boolean {
+    const EDGE_TOLERANCE = 1.0; // mm - tolerance for edge touching
+    const OVERLAP_RATIO = 0.5; // At least 50% overlap on the shared axis
+
+    const bboxA = a.boundingBox;
+    const bboxB = b.boundingBox;
+
+    // Check X-axis adjacency: a.maxX ≈ b.minX or b.maxX ≈ a.minX
+    const touchingOnX =
+      Math.abs(bboxA.maxX - bboxB.minX) < EDGE_TOLERANCE ||
+      Math.abs(bboxB.maxX - bboxA.minX) < EDGE_TOLERANCE;
+
+    if (touchingOnX) {
+      // Check Y-axis overlap is substantial
+      const overlapMinY = Math.max(bboxA.minY, bboxB.minY);
+      const overlapMaxY = Math.min(bboxA.maxY, bboxB.maxY);
+      const overlap = overlapMaxY - overlapMinY;
+
+      if (overlap > 0) {
+        const smallerHeight = Math.min(bboxA.height, bboxB.height);
+        if (smallerHeight > 0 && overlap / smallerHeight >= OVERLAP_RATIO) {
+          return true;
+        }
+      }
+    }
+
+    // Check Y-axis adjacency: a.maxY ≈ b.minY or b.maxY ≈ a.minY
+    const touchingOnY =
+      Math.abs(bboxA.maxY - bboxB.minY) < EDGE_TOLERANCE ||
+      Math.abs(bboxB.maxY - bboxA.minY) < EDGE_TOLERANCE;
+
+    if (touchingOnY) {
+      // Check X-axis overlap is substantial
+      const overlapMinX = Math.max(bboxA.minX, bboxB.minX);
+      const overlapMaxX = Math.min(bboxA.maxX, bboxB.maxX);
+      const overlap = overlapMaxX - overlapMinX;
+
+      if (overlap > 0) {
+        const smallerWidth = Math.min(bboxA.width, bboxB.width);
+        if (smallerWidth > 0 && overlap / smallerWidth >= OVERLAP_RATIO) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Merge adjacent parts within a cluster into single parts
+   *
+   * When 2 outer rectangles touch each other (share an edge), they should be
+   * treated as 1 panel. This merges them by combining their bounding boxes
+   * and collecting all holes.
+   */
+  private mergeAdjacentParts(parts: DetectedPart[]): DetectedPart[] {
+    if (parts.length <= 1) return parts;
+
+    const EDGE_TOLERANCE = 1.0;
+    const OVERLAP_RATIO = 0.5;
+
+    const n = parts.length;
+    const uf = new UnionFind(n);
+
+    // Find adjacent parts and union them
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (this.partsShareEdge(parts[i], parts[j], EDGE_TOLERANCE, OVERLAP_RATIO)) {
+          uf.union(i, j);
+        }
+      }
+    }
+
+    // Group parts by their union-find root
+    const groups = uf.getGroups();
+
+    // If no merging happened, return as-is
+    if (groups.size === n) return parts;
+
+    console.log(`  mergeAdjacentParts: Merging ${n} parts into ${groups.size} groups`);
+
+    const mergedParts: DetectedPart[] = [];
+
+    for (const indices of groups.values()) {
+      if (indices.length === 1) {
+        // Single part, no merge needed
+        mergedParts.push(parts[indices[0]]);
+      } else {
+        // Merge multiple adjacent parts into one
+        const merged = this.doMergeParts(indices.map(i => parts[i]));
+        mergedParts.push(merged);
+      }
+    }
+
+    return mergedParts;
+  }
+
+  /**
+   * Check if 2 parts share an edge (bounding boxes touch)
+   */
+  private partsShareEdge(
+    a: DetectedPart,
+    b: DetectedPart,
+    edgeTolerance: number,
+    overlapRatio: number
+  ): boolean {
+    const bboxA = a.boundingBox;
+    const bboxB = b.boundingBox;
+
+    // Check X-axis adjacency
+    const touchingOnX =
+      Math.abs(bboxA.maxX - bboxB.minX) < edgeTolerance ||
+      Math.abs(bboxB.maxX - bboxA.minX) < edgeTolerance;
+
+    if (touchingOnX) {
+      const overlapMinY = Math.max(bboxA.minY, bboxB.minY);
+      const overlapMaxY = Math.min(bboxA.maxY, bboxB.maxY);
+      const overlap = overlapMaxY - overlapMinY;
+      if (overlap > 0) {
+        const smallerHeight = Math.min(bboxA.height, bboxB.height);
+        if (smallerHeight > 0 && overlap / smallerHeight >= overlapRatio) {
+          return true;
+        }
+      }
+    }
+
+    // Check Y-axis adjacency
+    const touchingOnY =
+      Math.abs(bboxA.maxY - bboxB.minY) < edgeTolerance ||
+      Math.abs(bboxB.maxY - bboxA.minY) < edgeTolerance;
+
+    if (touchingOnY) {
+      const overlapMinX = Math.max(bboxA.minX, bboxB.minX);
+      const overlapMaxX = Math.min(bboxA.maxX, bboxB.maxX);
+      const overlap = overlapMaxX - overlapMinX;
+      if (overlap > 0) {
+        const smallerWidth = Math.min(bboxA.width, bboxB.width);
+        if (smallerWidth > 0 && overlap / smallerWidth >= overlapRatio) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Merge multiple adjacent parts into a single part
+   * Uses combined bounding box as exterior polygon
+   */
+  private doMergeParts(parts: DetectedPart[]): DetectedPart {
+    // Compute merged bounding box
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const allHoles: PointTuple[][] = [];
+    const allInternalLines: DetectedPart['internalLines'] = [];
+    const allSourceIndices: number[] = [];
+
+    for (const part of parts) {
+      const bb = part.boundingBox;
+      if (bb.minX < minX) minX = bb.minX;
+      if (bb.minY < minY) minY = bb.minY;
+      if (bb.maxX > maxX) maxX = bb.maxX;
+      if (bb.maxY > maxY) maxY = bb.maxY;
+
+      allHoles.push(...part.holes);
+      allInternalLines.push(...part.internalLines);
+      allSourceIndices.push(...part.sourceContourIndices);
+    }
+
+    const mergedBbox: BoundingBox = {
+      minX, minY, maxX, maxY,
+      width: maxX - minX,
+      height: maxY - minY,
+    };
+
+    // Build exterior polygon from merged bounding box (CCW rectangle)
+    const mergedExterior: PointTuple[] = [
+      [minX, minY],
+      [maxX, minY],
+      [maxX, maxY],
+      [minX, maxY],
+    ];
+
+    console.log(`    Merged ${parts.length} adjacent parts: ${mergedBbox.width.toFixed(1)} x ${mergedBbox.height.toFixed(1)} mm, ${allHoles.length} holes`);
+
+    return {
+      id: 0, // Will be reassigned
+      exterior: mergedExterior,
+      holes: allHoles,
+      internalLines: allInternalLines,
+      boundingBox: mergedBbox,
+      sourceContourIndices: allSourceIndices,
+    };
+  }
+
+  /**
+   * Merge nested parts (depth=2 "islands inside holes") back into the parent part
+   *
+   * In CNC cutting context, when a cluster has one large exterior part and
+   * several small "island" parts that are geometrically inside it,
+   * those islands are features of the same panel, not separate parts.
+   * Their exteriors become additional holes of the parent part.
+   */
+  private mergeNestedPartsIntoParent(parts: DetectedPart[]): DetectedPart[] {
+    if (parts.length <= 1) return parts;
+
+    // Find the largest part (by area) as the "parent"
+    let parentIdx = 0;
+    let maxArea = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const bb = parts[i].boundingBox;
+      const area = bb.width * bb.height;
+      if (area > maxArea) {
+        maxArea = area;
+        parentIdx = i;
+      }
+    }
+
+    const parent = parts[parentIdx];
+    const parentBbox = parent.boundingBox;
+
+    // Find parts that are fully inside the parent's bounding box
+    const nestedIndices: number[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      if (i === parentIdx) continue;
+      const childBbox = parts[i].boundingBox;
+      // Check if child is fully inside parent bbox
+      if (
+        childBbox.minX >= parentBbox.minX - 1.0 &&
+        childBbox.minY >= parentBbox.minY - 1.0 &&
+        childBbox.minX + childBbox.width <= parentBbox.minX + parentBbox.width + 1.0 &&
+        childBbox.minY + childBbox.height <= parentBbox.minY + parentBbox.height + 1.0
+      ) {
+        nestedIndices.push(i);
+      }
+    }
+
+    if (nestedIndices.length === 0) return parts;
+
+    console.log(`  mergeNestedPartsIntoParent: Absorbing ${nestedIndices.length} nested parts into parent (${parentBbox.width.toFixed(1)}x${parentBbox.height.toFixed(1)})`);
+
+    // Absorb nested parts: they are features of the same panel
+    // Their exteriors are NOT holes - they are solid material (islands inside holes)
+    // We only need to collect their source contour indices for entity mapping
+    for (const idx of nestedIndices) {
+      const nested = parts[idx];
+      // Collect source contour indices for entity mapping
+      parent.sourceContourIndices.push(...nested.sourceContourIndices);
+      // Collect internal lines
+      parent.internalLines.push(...nested.internalLines);
+    }
+
+    // Return only parts that weren't absorbed
+    const nestedSet = new Set(nestedIndices);
+    return parts.filter((_, i) => !nestedSet.has(i));
   }
 }
 

@@ -215,7 +215,7 @@ export default function CustomerAnalytics() {
             {/* Stats Cards */}
             <Grid container spacing={2} sx={{ mb: 3 }}>
               {/* Total Quotes */}
-              <Grid item xs={6} md={3}>
+              <Grid size={{ xs: 6, md: 3 }}>
                 <Paper sx={{ p: 2, textAlign: 'center' }}>
                   <AssignmentIcon color="action" sx={{ fontSize: 32, mb: 1 }} />
                   <Typography variant="h5" fontWeight={600}>
@@ -228,7 +228,7 @@ export default function CustomerAnalytics() {
               </Grid>
 
               {/* Accepted Quotes */}
-              <Grid item xs={6} md={3}>
+              <Grid size={{ xs: 6, md: 3 }}>
                 <Paper sx={{ p: 2, textAlign: 'center', bgcolor: '#e8f5e9' }}>
                   <CheckCircleIcon sx={{ fontSize: 32, mb: 1, color: '#4caf50' }} />
                   <Typography variant="h5" fontWeight={600} color="#4caf50">
@@ -241,7 +241,7 @@ export default function CustomerAnalytics() {
               </Grid>
 
               {/* Rejected Quotes */}
-              <Grid item xs={6} md={3}>
+              <Grid size={{ xs: 6, md: 3 }}>
                 <Paper sx={{ p: 2, textAlign: 'center', bgcolor: '#ffebee' }}>
                   <Typography variant="h5" fontWeight={600} color="#f44336">
                     {analytics.quotes.rejected}
@@ -253,7 +253,7 @@ export default function CustomerAnalytics() {
               </Grid>
 
               {/* Completed Orders */}
-              <Grid item xs={6} md={3}>
+              <Grid size={{ xs: 6, md: 3 }}>
                 <Paper sx={{ p: 2, textAlign: 'center', bgcolor: '#e3f2fd' }}>
                   <Typography variant="h5" fontWeight={600} color="#2196f3">
                     {analytics.quotes.completed}
@@ -268,7 +268,7 @@ export default function CustomerAnalytics() {
             {/* Financial Metrics */}
             <Grid container spacing={2} sx={{ mb: 3 }}>
               {/* Completed Revenue */}
-              <Grid item xs={12} md={4}>
+              <Grid size={{ xs: 12, md: 4 }}>
                 <Paper sx={{ p: 2 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
                     <AttachMoneyIcon color="success" sx={{ mr: 1 }} />
@@ -283,7 +283,7 @@ export default function CustomerAnalytics() {
               </Grid>
 
               {/* In Production Value */}
-              <Grid item xs={12} md={4}>
+              <Grid size={{ xs: 12, md: 4 }}>
                 <Paper sx={{ p: 2 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
                     <TrendingUpIcon color="warning" sx={{ mr: 1 }} />
@@ -298,7 +298,7 @@ export default function CustomerAnalytics() {
               </Grid>
 
               {/* Average Order Value */}
-              <Grid item xs={12} md={4}>
+              <Grid size={{ xs: 12, md: 4 }}>
                 <Paper sx={{ p: 2 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
                     <AttachMoneyIcon color="primary" sx={{ mr: 1 }} />

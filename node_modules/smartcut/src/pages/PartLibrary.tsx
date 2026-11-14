@@ -57,7 +57,7 @@ import {
 import { generateDxfThumbnail } from '../services/thumbnailService';
 import { formatCurrency } from '../lib/formatCurrency';
 import EditCostPanel from '../components/EditCost/EditCostPanel';
-import { useI18n } from '../i18n';
+import { translateMaterialName, useI18n } from '../i18n';
 import PartWeightChip from '../components/PartLibrary/PartWeightChip';
 import CuttingTimeChip from '../components/PartLibrary/CuttingTimeChip';
 import DuplicatePartAlert from '../components/PartLibrary/DuplicatePartAlert';
@@ -67,7 +67,7 @@ const icon = <CheckBoxOutlineBlankIcon fontSize="small" />;
 const checkedIcon = <CheckBoxIcon fontSize="small" />;
 
 export default function PartLibrary() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const files = useQuoteStore((state) => state.files);
   const updateFile = useQuoteStore((state) => state.updateFile);
   const reparseMultiPartDxf = useQuoteStore((state) => state.reparseMultiPartDxf);
@@ -409,8 +409,8 @@ export default function PartLibrary() {
             setPreviewFile(file);
           }}
           sx={{
-            width: 80,
-            height: 80,
+            width: 64,
+            height: 64,
             border: '1px solid #eee',
             borderRadius: 1,
             overflow: 'hidden',
@@ -428,10 +428,10 @@ export default function PartLibrary() {
               holes={file.partPolygon.holes}
               internalLines={file.partPolygon.internalLines}
               boundingBox={file.partPolygon.boundingBox}
-              size={80}
+              size={64}
             />
           ) : (
-            <DxfThumbnail filePath={file.path} size={80} version={file.editVersion} />
+            <DxfThumbnail filePath={file.path} size={64} version={file.editVersion} />
           )}
         </Box>
 
@@ -486,12 +486,13 @@ export default function PartLibrary() {
         : [];
 
     return (
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, width: '100%', py: 0.5, px: 0.5 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, width: '100%', py: 0.5, px: 0.5 }}>
         {/* Group Select */}
         <FormControl fullWidth size="small">
           <InputLabel>{t.partLibrary.group}</InputLabel>
           <Select
             value={file.materialGroup || ''}
+            renderValue={(value) => value ? translateMaterialName(value, language) : <em>{t.partLibrary.selectGroup}</em>}
             onChange={(e: SelectChangeEvent) => {
               handleFileUpdate(file.id, {
                 materialGroup: e.target.value,
@@ -506,7 +507,7 @@ export default function PartLibrary() {
             </MenuItem>
             {groups.map((group) => (
               <MenuItem key={group} value={group}>
-                {group}
+                {translateMaterialName(group, language)}
               </MenuItem>
             ))}
           </Select>
@@ -590,7 +591,7 @@ export default function PartLibrary() {
     const selectedOps = file.operations || [];
 
     return (
-      <Box sx={{ width: '100%', py: 1 }}>
+      <Box sx={{ width: '100%', py: 0.5 }}>
         <Autocomplete
           multiple
           size="small"
@@ -630,7 +631,20 @@ export default function PartLibrary() {
             })
           }
           renderInput={(params) => (
-            <TextField {...params} placeholder={t.partLibrary.operations} variant="outlined" />
+            <TextField
+              {...params}
+              placeholder={t.partLibrary.operations}
+              variant="outlined"
+              sx={{
+                '& .MuiInputBase-root': {
+                  minHeight: 38,
+                  pr: '44px',
+                },
+                '& .MuiChip-root': {
+                  maxWidth: 88,
+                },
+              }}
+            />
           )}
           disableCloseOnSelect
         />
@@ -645,13 +659,13 @@ export default function PartLibrary() {
     {
       field: 'name',
       headerName: t.partLibrary.name,
-      width: 200,
+      width: 155,
       editable: false,
     },
     {
       field: 'preview',
       headerName: t.partLibrary.previewCol,
-      width: 200,
+      width: 105,
       sortable: false,
       filterable: false,
       renderCell: renderPreviewCell,
@@ -659,7 +673,7 @@ export default function PartLibrary() {
     {
       field: 'cutLength',
       headerName: t.partLibrary.cutLength + ' (mm)',
-      width: 120,
+      width: 88,
       editable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
         const cutLength = params.row.metadata?.cutLength;
@@ -673,7 +687,7 @@ export default function PartLibrary() {
     {
       field: 'estimations',
       headerName: t.supplementary?.estimations || 'Est.',
-      width: 160,
+      width: 96,
       sortable: false,
       filterable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
@@ -722,35 +736,35 @@ export default function PartLibrary() {
     {
       field: 'quantity',
       headerName: t.partLibrary.quantity,
-      width: 100,
+      width: 74,
       editable: true,
       type: 'number',
     },
     {
       field: 'machine',
       headerName: t.partLibrary.machine,
-      width: 200,
+      width: 210,
       sortable: false,
       renderCell: renderMachineCell,
     },
     {
       field: 'material',
       headerName: t.partLibrary.material,
-      width: 300,
+      width: 220,
       sortable: false,
       renderCell: renderMaterialCell,
     },
     {
       field: 'operations',
       headerName: t.partLibrary.operations,
-      width: 200,
+      width: 135,
       sortable: false,
       renderCell: renderOperationsCell,
     },
     {
       field: 'smallHoleInfo',
       headerName: t.partLibrary.smallHoles,
-      width: 100,
+      width: 72,
       sortable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
         const file = params.row;
@@ -774,7 +788,7 @@ export default function PartLibrary() {
     {
       field: 'unitFabricationCost',
       headerName: t.partLibrary.unitFabCost,
-      width: 120,
+      width: 92,
       editable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
         const value = params.row.unitFabricationCost;
@@ -788,7 +802,7 @@ export default function PartLibrary() {
     {
       field: 'totalFabricationCost',
       headerName: t.partLibrary.totalFabCost,
-      width: 120,
+      width: 100,
       editable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
         const value = params.row.totalFabricationCost;
@@ -802,7 +816,7 @@ export default function PartLibrary() {
     {
       field: 'actions',
       headerName: t.common.actions,
-      width: 100,
+      width: 64,
       sortable: false,
       filterable: false,
       renderCell: (params: GridRenderCellParams<DxfFile>) => {
@@ -839,11 +853,14 @@ export default function PartLibrary() {
 
   // Validate files array before rendering DataGrid
   const validFiles = Array.isArray(files) ? files.filter((f) => f && typeof f === 'object' && f.id) : [];
+  const columnVisibilityModel = {
+    machine: false,
+  };
 
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', gap: { xs: 1, xl: 2 } }}>
       {/* Header */}
-      <Paper sx={{ p: 2 }}>
+      <Paper sx={{ p: { xs: 1.5, xl: 2 }, flexShrink: 0 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
           <Typography variant="h5">
             {t.partLibrary.title}
@@ -890,7 +907,7 @@ export default function PartLibrary() {
       </Paper>
 
       {/* DataGrid */}
-      <Paper sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
+      <Paper sx={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {validFiles.length === 0 ? (
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flexGrow: 1, gap: 2 }}>
             <Typography color="text.secondary" variant="h6">
@@ -901,6 +918,7 @@ export default function PartLibrary() {
           <DataGrid
             rows={validFiles}
             columns={columns}
+            columnVisibilityModel={columnVisibilityModel}
             checkboxSelection
             disableRowSelectionOnClick
             rowSelectionModel={{
@@ -916,7 +934,7 @@ export default function PartLibrary() {
                 }
               });
             }}
-            rowHeight={160}
+            rowHeight={148}
             processRowUpdate={(newRow) => {
               handleFileUpdate(newRow.id, newRow);
               return newRow;
@@ -932,7 +950,7 @@ export default function PartLibrary() {
             pageSizeOptions={[10, 25, 50, 100]}
             sx={{
               '& .MuiDataGrid-cell': {
-                padding: 1,
+                padding: 0.75,
               },
             }}
           />
@@ -940,8 +958,8 @@ export default function PartLibrary() {
       </Paper>
 
       {/* Summary */}
-      <Paper sx={{ p: 2 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <Paper sx={{ p: { xs: 1.25, xl: 2 }, flexShrink: 0 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
           <Typography variant="body1">
             <strong>{t.partLibrary.totalParts}:</strong> {validFiles.length}
           </Typography>

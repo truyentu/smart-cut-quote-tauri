@@ -10,12 +10,14 @@ import ZoomInIcon from '@mui/icons-material/ZoomIn';
 import ZoomOutIcon from '@mui/icons-material/ZoomOut';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import FitScreenIcon from '@mui/icons-material/FitScreen';
+import { useI18n } from '../../i18n';
 
 interface SvgViewerProps {
   svgPath: string;
 }
 
 export default function SvgViewer({ svgPath }: SvgViewerProps) {
+  const { t } = useI18n();
   const [svgContent, setSvgContent] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -179,7 +181,7 @@ export default function SvgViewer({ svgPath }: SvgViewerProps) {
         }}
       >
         <Typography variant="body1" color="text.secondary">
-          Nesting result will appear here
+          {t.nesting.nestingResultPlaceholder}
         </Typography>
       </Box>
     );

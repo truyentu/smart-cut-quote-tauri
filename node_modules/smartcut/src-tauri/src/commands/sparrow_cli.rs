@@ -25,6 +25,8 @@ pub async fn run_nesting(
     output_svg: String,
     options: NestingOptions,
 ) -> Result<NestingResult, String> {
+    crate::license::guard::require_active_license()?;
+
     // Resolve the path to sparrow-cli.exe
     let resource_path = app_handle
         .path()

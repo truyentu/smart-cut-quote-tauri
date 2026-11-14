@@ -23,6 +23,7 @@ export {
   isValidPhone,
   isValidEmail,
   isValidDxfFile,
+  isDwgFile,
   isValidFileSize,
   customerInfoSchema,
   referralCodeSchema,

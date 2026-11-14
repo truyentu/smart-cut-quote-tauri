@@ -16,6 +16,37 @@ import {
   calculateAdaptiveTolerance,
 } from './geometryUtils';
 
+// ============================================================
+// DEBUG: Gap detector log collector — read by DxfRepairDialog
+// ============================================================
+export interface GapDebugLog {
+  adaptiveTolerance: number;
+  modelBbox: BoundingBox;
+  totalEntities: number;
+  skippedCircles: number;
+  skippedClosedPolylines: number;
+  totalEndpoints: number;
+  degree1Count: number;
+  gapCount: number;
+  entityTypeCounts: Record<string, number>;
+  closedFlagCounts: Record<string, number>;
+  gaps: Array<{
+    entityId: string;
+    entityType: string;
+    entityClosed: boolean;
+    point: Point2D;
+    gapDistance: number;
+    nearbyEntityId: string | null;
+    nearbyEntityType: string | null;
+  }>;
+}
+
+let _lastGapDebugLog: GapDebugLog | null = null;
+
+export function getLastGapDebugLog(): GapDebugLog | null {
+  return _lastGapDebugLog;
+}
+
 interface EndpointEntry {
   minX: number;
   minY: number;
@@ -70,15 +101,32 @@ export function detectGaps(
   const bbox = modelBbox || calculateEntitiesBoundingBox(entities);
   const adaptiveTolerance = calculateAdaptiveTolerance(bbox, tolerance);
 
+  // DEBUG: build entity lookup map
+  const entityMap = new Map<string, CADEntity>();
+  entities.forEach(e => entityMap.set(e.id, e));
+
+  // DEBUG: count entity types and closed flags
+  const entityTypeCounts: Record<string, number> = {};
+  const closedFlagCounts: Record<string, number> = {};
+  let skippedCircles = 0;
+  let skippedClosedPolylines = 0;
+
   // Build spatial index of all endpoints
   const tree = new RBush<EndpointEntry>();
   const endpoints: EndpointEntry[] = [];
 
   for (const entity of entities) {
-    if (entity.type === 'CIRCLE') continue; // Skip circles (no endpoints)
+    // DEBUG: count types
+    entityTypeCounts[entity.type] = (entityTypeCounts[entity.type] || 0) + 1;
+    if (entity.type === 'POLYLINE') {
+      const key = entity.closed ? 'POLYLINE_closed=true' : 'POLYLINE_closed=false';
+      closedFlagCounts[key] = (closedFlagCounts[key] || 0) + 1;
+    }
+
+    if (entity.type === 'CIRCLE') { skippedCircles++; continue; }
 
     // Skip closed polylines - they don't have open endpoints
-    if (entity.type === 'POLYLINE' && entity.closed) continue;
+    if (entity.type === 'POLYLINE' && entity.closed) { skippedClosedPolylines++; continue; }
 
     const pts = getEntityEndpoints(entity);
     pts.forEach((pt, idx) => {
@@ -112,13 +160,17 @@ export function detectGaps(
   // Find degree-1 vertices (only connected to one segment)
   const processedPairs = new Set<string>();
 
+  // DEBUG: gap detail collector
+  const gapDetails: GapDebugLog['gaps'] = [];
+  let degree1Count = 0;
+
   connections.forEach((eps) => {
     // Degree 1 means open end (gap)
     if (eps.length === 1) {
+      degree1Count++;
       const ep = eps[0];
 
       // Find nearest unconnected endpoint
-      // Reduced from 20x to 10x to avoid false positives
       const searchRadius = adaptiveTolerance * 10;
       const nearby = findNearestEndpoint(ep.point, tree, ep.entityId, searchRadius);
 
@@ -136,12 +188,24 @@ export function detectGaps(
         processedPairs.add(pairId);
       }
 
+      // DEBUG: collect gap detail
+      const epEntity = entityMap.get(ep.entityId);
+      const nearbyEntity = nearby ? entityMap.get(nearby.entityId) : undefined;
+      gapDetails.push({
+        entityId: ep.entityId,
+        entityType: epEntity?.type ?? 'unknown',
+        entityClosed: epEntity?.type === 'POLYLINE' ? (epEntity as any).closed : false,
+        point: ep.point,
+        gapDistance,
+        nearbyEntityId: nearby?.entityId ?? null,
+        nearbyEntityType: nearbyEntity?.type ?? null,
+      });
+
       gaps.push({
         id: uuidv4(),
         type: 'gap',
         location: ep.point,
         distance: gapDistance,
-        // Can auto-fix if gap is within 5x adaptive tolerance
         autoFixable: nearby !== null && gapDistance <= adaptiveTolerance * 5,
         entityIds: nearby ? [ep.entityId, nearby.entityId] : [ep.entityId],
         endpoint1: {
@@ -159,6 +223,21 @@ export function detectGaps(
       });
     }
   });
+
+  // DEBUG: save log for external read
+  _lastGapDebugLog = {
+    adaptiveTolerance,
+    modelBbox: bbox,
+    totalEntities: entities.length,
+    skippedCircles,
+    skippedClosedPolylines,
+    totalEndpoints: endpoints.length,
+    degree1Count,
+    gapCount: gaps.length,
+    entityTypeCounts,
+    closedFlagCounts,
+    gaps: gapDetails,
+  };
 
   return gaps;
 }

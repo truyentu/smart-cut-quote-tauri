@@ -15,6 +15,7 @@ import {
   SelectChangeEvent,
 } from '@mui/material';
 import type { SplitPreviewMaterial } from '../../lib/dxf-converter/types';
+import { translateMaterialName, useI18n } from '../../i18n';
 
 interface SelectedMaterial {
   group: string;
@@ -42,6 +43,7 @@ export default function MaterialSelector({
   onChange,
   size = 'small',
 }: MaterialSelectorProps) {
+  const { t, language } = useI18n();
   // Build hierarchical data: group → grades → thicknesses
   const hierarchy = useMemo(() => {
     const map = new Map<string, Map<string, number[]>>();
@@ -112,23 +114,23 @@ export default function MaterialSelector({
   };
 
   return (
-    <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+    <Box className="material-selector" sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
       {/* Group */}
       <FormControl size={size} sx={{ minWidth: 140 }}>
-        <InputLabel id="material-group-label">Material</InputLabel>
+        <InputLabel id="material-group-label">{t.splitPreview.materialLabel}</InputLabel>
         <Select
           labelId="material-group-label"
           id="material-group-select"
           value={selected?.group || ''}
-          label="Material"
+          label={t.splitPreview.materialLabel}
           onChange={handleGroupChange}
         >
           <MenuItem value="">
-            <em>Select...</em>
+            <em>{t.splitPreview.selectPlaceholder}</em>
           </MenuItem>
           {groups.map((group) => (
             <MenuItem key={group} value={group}>
-              {group}
+              {translateMaterialName(group, language)}
             </MenuItem>
           ))}
         </Select>
@@ -136,16 +138,16 @@ export default function MaterialSelector({
 
       {/* Grade */}
       <FormControl size={size} sx={{ minWidth: 120 }} disabled={!selected?.group}>
-        <InputLabel id="material-grade-label">Grade</InputLabel>
+        <InputLabel id="material-grade-label">{t.splitPreview.gradeLabel}</InputLabel>
         <Select
           labelId="material-grade-label"
           id="material-grade-select"
           value={selected?.grade || ''}
-          label="Grade"
+          label={t.splitPreview.gradeLabel}
           onChange={handleGradeChange}
         >
           <MenuItem value="">
-            <em>Select...</em>
+            <em>{t.splitPreview.selectPlaceholder}</em>
           </MenuItem>
           {grades.map((grade) => (
             <MenuItem key={grade} value={grade}>
@@ -157,20 +159,20 @@ export default function MaterialSelector({
 
       {/* Thickness */}
       <FormControl size={size} sx={{ minWidth: 100 }} disabled={!selected?.grade}>
-        <InputLabel id="material-thickness-label">Thickness</InputLabel>
+        <InputLabel id="material-thickness-label">{t.splitPreview.thicknessLabel}</InputLabel>
         <Select
           labelId="material-thickness-label"
           id="material-thickness-select"
           value={selected?.thickness ? String(selected.thickness) : ''}
-          label="Thickness"
+          label={t.splitPreview.thicknessLabel}
           onChange={handleThicknessChange}
         >
           <MenuItem value="">
-            <em>Select...</em>
+            <em>{t.splitPreview.selectPlaceholder}</em>
           </MenuItem>
-          {thicknesses.map((t) => (
-            <MenuItem key={t} value={String(t)}>
-              {t} mm
+          {thicknesses.map((th) => (
+            <MenuItem key={th} value={String(th)}>
+              {th} mm
             </MenuItem>
           ))}
         </Select>

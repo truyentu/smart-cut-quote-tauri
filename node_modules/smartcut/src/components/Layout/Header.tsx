@@ -7,11 +7,16 @@ import SaveIcon from '@mui/icons-material/Save';
 import SettingsIcon from '@mui/icons-material/Settings';
 import { useI18n } from '../../i18n';
 import LanguageToggle from './LanguageToggle';
+import LicenseStatusBadge from '../License/LicenseStatusBadge';
+import type { LicenseState } from '../../services/licenseService';
 
-export default function Header() {
+interface HeaderProps {
+  licenseState: LicenseState | null;
+}
+
+export default function Header({ licenseState }: HeaderProps) {
   const { t } = useI18n();
-  // TODO: Replace placeholder with actual licensed company name from settings/database
-  const licensedCompanyName = '[Company Name]';
+  const licensedCompanyName = licenseState?.state === 'Active' ? licenseState.license_key : '[Company Name]';
 
   return (
     <AppBar
@@ -20,9 +25,9 @@ export default function Header() {
       elevation={1}
       sx={{ zIndex: (theme) => theme.zIndex.drawer + 1 }}
     >
-      <Toolbar sx={{ minHeight: 80, height: 80 }}>
+      <Toolbar sx={{ minHeight: { xs: 56, xl: 64 }, height: { xs: 56, xl: 64 }, px: { xs: 2, xl: 3 } }}>
         {/* Licensed to company name - Center */}
-        <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
+        <Typography variant="h6" component="div" noWrap sx={{ flexGrow: 1, fontSize: { xs: '1rem', xl: '1.25rem' } }}>
           <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary' }}>
             {t.header.licensedTo}{' '}
           </Box>
@@ -31,7 +36,8 @@ export default function Header() {
           </Box>
         </Typography>
 
-        <Box sx={{ display: 'flex', gap: 1 }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+          <LicenseStatusBadge state={licenseState} />
           <IconButton color="inherit" title={t.header.saveQuote}>
             <SaveIcon />
           </IconButton>

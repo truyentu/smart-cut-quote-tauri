@@ -22,11 +22,19 @@ export function isValidEmail(email: string): boolean {
 }
 
 /**
- * Validate DXF file
+ * Validate DXF or DWG file (CAD file).
  */
 export function isValidDxfFile(file: File): boolean {
-  const validExtensions = ['.dxf', '.DXF'];
-  return validExtensions.some((ext) => file.name.toLowerCase().endsWith(ext));
+  const validExtensions = ['.dxf', '.dwg'];
+  const lower = file.name.toLowerCase();
+  return validExtensions.some((ext) => lower.endsWith(ext));
+}
+
+/**
+ * True if file is a DWG that needs server-side conversion.
+ */
+export function isDwgFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.dwg');
 }
 
 /**

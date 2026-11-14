@@ -36,7 +36,7 @@ import {
   MaterialStockInput,
 } from '../../services/database';
 import { formatCurrency } from '../../lib/formatCurrency';
-import { useI18n } from '../../i18n';
+import { useI18n, translateMaterialName } from '../../i18n';
 
 interface MaterialFormData {
   name: string;
@@ -71,7 +71,7 @@ const initialFormData: MaterialFormData = {
 };
 
 export default function MaterialStockTab() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [materials, setMaterials] = useState<MaterialStock[]>([]);
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -214,6 +214,7 @@ export default function MaterialStockTab() {
       field: 'name',
       headerName: t.settings.material,
       width: 150,
+      valueGetter: (value: string) => translateMaterialName(value, language),
     },
     {
       field: 'grade',
@@ -298,9 +299,9 @@ export default function MaterialStockTab() {
   ];
 
   return (
-    <Box>
+    <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* Header */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1.5, flexShrink: 0 }}>
         <Typography variant="h6">{t.settings.materialStock}</Typography>
         <Box sx={{ display: 'flex', gap: 1 }}>
           <Tooltip title={t.common.refresh}>
@@ -319,7 +320,7 @@ export default function MaterialStockTab() {
       </Box>
 
       {/* Material Group Tabs */}
-      <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
+      <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5, flexShrink: 0 }}>
         <Tabs
           value={selectedTab}
           onChange={(_, newValue) => setSelectedTab(newValue)}
@@ -329,7 +330,7 @@ export default function MaterialStockTab() {
           {materialGroups.map((group) => (
             <Tab
               key={group}
-              label={group === 'all' ? t.settings.allMaterials : group}
+              label={group === 'all' ? t.settings.allMaterials : translateMaterialName(group, language)}
               value={group}
             />
           ))}
@@ -337,7 +338,7 @@ export default function MaterialStockTab() {
       </Box>
 
       {/* Data Grid */}
-      <Box sx={{ height: 500, width: '100%' }}>
+      <Box sx={{ flex: 1, minHeight: 320, width: '100%' }}>
         <DataGrid
           rows={filteredMaterials}
           columns={columns}
