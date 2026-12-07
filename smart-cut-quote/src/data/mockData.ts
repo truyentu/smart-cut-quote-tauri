@@ -482,10 +482,18 @@ export interface DashboardQuote {
   id: string;
   quoteNo: string;
   clientName: string;
+  clientPhone?: string;
   company: string;
   amount: number;
   status: 'draft' | 'sent' | 'accepted' | 'rejected';
   productionStatus?: 'in_production' | 'completed' | null;
+  shopStage?: 'waiting_cut' | 'laser_cut' | 'bending' | 'outsource' | 'ready_ship' | 'delivered' | null;
+  deliveryDueDate?: string | null;
+  paidAmount?: number;
+  paymentMethod?: 'bank_transfer' | 'cash' | null;
+  paymentNote?: string | null;
+  extraCost?: number;
+  extraCostNote?: string | null;
   date: string;
   createdBy: string;
 }

@@ -20,6 +20,7 @@ import {
 } from '@mui/material';
 import { ClientInput } from '../../services/database';
 import { useI18n } from '../../i18n';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 
 interface AddClientDialogProps {
   open: boolean;
@@ -45,6 +46,7 @@ const initialFormData = {
 
 export default function AddClientDialog({ open, onClose, onSave }: AddClientDialogProps) {
   const { t } = useI18n();
+  const { isMobile } = useResponsiveLayout();
   const [formData, setFormData] = useState(initialFormData);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +103,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
   };
 
   return (
-    <Dialog open={open} onClose={handleCancel} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={handleCancel} maxWidth="md" fullWidth fullScreen={isMobile}>
       <DialogTitle>{t.client.addNewClient}</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 2 }}>
@@ -123,8 +125,10 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
               <TextField
                 label={t.client.phone}
                 fullWidth
+                type="tel"
                 value={formData.phone}
                 onChange={handleChange('phone')}
+                slotProps={{ htmlInput: { inputMode: 'tel' } }}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
@@ -229,6 +233,7 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
                 type="number"
                 value={formData.additional_price_markup}
                 onChange={handleChange('additional_price_markup')}
+                slotProps={{ htmlInput: { inputMode: 'decimal' } }}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
@@ -238,16 +243,22 @@ export default function AddClientDialog({ open, onClose, onSave }: AddClientDial
                 type="number"
                 value={formData.additional_material_markup}
                 onChange={handleChange('additional_material_markup')}
+                slotProps={{ htmlInput: { inputMode: 'decimal' } }}
               />
             </Grid>
           </Grid>
         </Box>
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={handleCancel} color="inherit" disabled={saving}>
+      <DialogActions
+        sx={{
+          px: isMobile ? 2 : 3,
+          pb: isMobile ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : 2,
+        }}
+      >
+        <Button onClick={handleCancel} color="inherit" disabled={saving} sx={isMobile ? { minHeight: 42 } : undefined}>
           {t.client.cancel}
         </Button>
-        <Button onClick={handleSubmit} variant="contained" color="primary" disabled={saving}>
+        <Button onClick={handleSubmit} variant="contained" color="primary" disabled={saving} sx={isMobile ? { minHeight: 42 } : undefined}>
           {saving ? t.client.saving : t.client.addClient}
         </Button>
       </DialogActions>

@@ -24,6 +24,13 @@
 // Export main converter functions
 export { convertDxfToJson, convertSingleDxf, getConversionStats } from './converter';
 
+// Export industrial laser cutting tech table
+export {
+  getLaserTechParamsForThickness,
+  type LaserTechParameters,
+  type NestingRotationMode,
+} from './laserTechTable';
+
 // Export JSON formatter functions
 export {
   formatSparrowJson,
@@ -48,6 +55,9 @@ export {
   LineClassifier,
   AdvancedLineClassifier,
   classifyAndFilterLines,
+  classifyDxfEntities,
+  classifyExplicitSheetMetalLayer,
+  isNonCuttingSheetMetalLayer,
   isLineEntity,
   getInternalLines,
   getContourEntities,
@@ -55,6 +65,20 @@ export {
   LINE_COLORS,
   LINE_STYLES,
 } from './lineClassifier';
+
+export { buildContours, validateContours, getArcExtremaPoints } from './contourBuilder';
+export { scanExtendedCadAnnotations, type ExtendedCadAnnotations } from './cadAnnotationScanner';
+export {
+  preprocessParsedDxf,
+  resolveDxfUnitInfo,
+  scaleRawEntity,
+  serializeNormalizedDxf,
+  type PreprocessedDxfResult,
+} from './dxfPreprocessor';
+export {
+  filterDrawingFramesAndTables,
+  type FrameFilterResult,
+} from './frameAndNoiseFilter';
 
 // Export utility modules (for advanced usage)
 export { UnionFind } from './unionFind';
@@ -69,6 +93,9 @@ export {
   polygonContains,
   ensureCCW,
   ensureCW,
+  bulgeSegmentToPoints,
+  polylineToPoints,
+  ellipseToPoints,
 } from './geometryUtils';
 
 // Export types
@@ -127,6 +154,14 @@ export type {
   ClassifiedEntity,
   LineClassificationOptions,
   ClassificationResult,
+
+  // Extended CAD annotation & smart triage types
+  DxfTextEntity,
+  CadLeaderCallout,
+  CadBomTable,
+  DxfUnitInfo,
+  ExcludedNoiseItem,
+  OriginalDxfData,
 } from './types';
 
 // ============================================================================

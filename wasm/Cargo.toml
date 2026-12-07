@@ -13,25 +13,25 @@ serde-wasm-bindgen = "0.6"
 serde_json = "1.0"
 console_error_panic_hook = "0.1"
 wasm-bindgen-futures = "0.4"
-getrandom = { version = "0.2", features = ["js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
-# Nesting engine dependencies (same as desktop)
-sparrow = { git = "https://github.com/JeroenGar/sparrow.git", rev = "04f54ff77fd9b614311879e8c62ee4e13294165e", features = ["only_final_svg"] }
-jagua-rs = { git = "https://github.com/JeroenGar/jagua-rs.git", rev = "877aaa3c3217f0dd2b6f1c8af8d3e53d4023e422", features = ["spp"] }
+# AutoCAD DWG R12..R2018+ in-memory reader & DXF writer (pure Rust — synced with Desktop rev)
+acadrust = { git = "https://github.com/hakanaktt/acadrust.git", rev = "afffe4697b09f31f24080cc7a2a44928caeb3640", default-features = false }
+
+# Nesting engine dependencies (synced with desktop Phase 1: sparrow v0.3 + jagua-rs v2.0)
+sparrow = { git = "https://github.com/JeroenGar/sparrow.git", rev = "73c02f651c60c624d934478b5cb5ced20e8f2ade", features = ["only_final_svg"] }
+jagua-rs = { version = "=2.0.0", features = ["spp"] }
 log = "0.4"
-rand = "0.9"
-rand_xoshiro = "0.7.0"
+rand = "0.10"
 
 # Web-specific logging and timing
 web-sys = { version = "0.3", features = ["console"] }
-instant = { version = "0.1", features = ["wasm-bindgen"] }
 web-time = "1.1.0"
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
 
 [profile.release]
-# Optimize for size
 opt-level = "z"
 lto = true
 codegen-units = 1

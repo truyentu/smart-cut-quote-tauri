@@ -96,13 +96,17 @@ const ANNOTATION_LAYER_KEYWORDS = [
   'dim', 'dimension',
   'defpoints',
   'note', 'label',
-  'title', 'titleblock', 'border',
+  'title', 'titleblock', 'border', 'frame',
   'hatch',
   'symbol',
   'viewport',
   'markup',
   'leader',
   'detail', // "DETAIL VIEW" labels
+  // Vietnamese workshop drawing frame / BOM / note layer conventions
+  'khung', 'khungten', 'khung_ten', 'banve', 'ban_ve',
+  'ghichu', 'ghi_chu', 'kichthuoc', 'kich_thuoc',
+  'bom', 'table', 'bangke', 'bang_ke',
 ];
 
 export function filterOutAnnotationLayers(entities: DxfEntity[]): DxfEntity[] {

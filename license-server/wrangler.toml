@@ -1,6 +1,16 @@
 name = "smartcut-license"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
+preview_urls = false
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[vars]
+SAAS_ALLOWED_ORIGINS = "https://smartcut-app.pages.dev,https://baogianhanh.pages.dev"
 
 [[d1_databases]]
 binding = "DB"
@@ -11,7 +21,22 @@ database_id = "9e46c480-82e3-401a-9116-f009d0c79b10"
 binding = "RATELIMIT"
 id = "49e35317235e48ddac8683833bdf15a1"
 
+# Optional R2 bucket binding for workspace snapshots & CAD blobs.
+# Note (Phase 3A Go-Live): Cloudflare account currently has R2 disabled ([code: 10042]:
+# "Please enable R2 through the Cloudflare Dashboard"). Keep WORKSPACE_BUCKET commented
+# until R2 is enabled on the account so `wrangler deploy` succeeds and `createBlobStore(env)`
+# runs cleanly on the verified `D1BlobStore` fallback (`saas_blob_chunks` <= 512 KB/chunk).
+# Once R2 is enabled on the Dashboard, run `npx wrangler r2 bucket create smartcut-workspaces`
+# and uncomment the block below — `createBlobStore(env)` uses `TieredBlobStore` (R2 primary +
+# transparent D1BlobStore read fallback + automatic legacy D1 chunk cleanup on overwrite):
+# [[r2_buckets]]
+# binding = "WORKSPACE_BUCKET"
+# bucket_name = "smartcut-workspaces"
+
 # Secrets set via `wrangler secret put`:
 #   ED25519_PRIVATE_KEY  (base64)
 #   ED25519_PUBLIC_KEY   (base64)
 #   ADMIN_SECRET         (long random)
+# Optional Telegram notification secrets (set when ready to publish):
+#   TELEGRAM_BOT_TOKEN   (BotFather token)
+#   TELEGRAM_CHAT_ID     (user or group chat ID)

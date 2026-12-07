@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "SmartCut - A product of T2N Group",
+  "productName": "SmartCut - KamiraIndustries",
   "version": "0.1.0",
   "identifier": "com.brand.smart-cut-quote",
   "build": {
@@ -12,20 +12,25 @@
   "app": {
     "windows": [
       {
-        "title": "SmartCut - A product of T2N Group",
-        "width": 1400,
-        "height": 900,
+        "title": "SmartCut — KamiraIndustries",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true,
         "resizable": true,
         "fullscreen": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "KamiraIndustries",
+    "shortDescription": "SmartCut — KamiraIndustries Sheet Metal Quoting & CAD/CAM",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -33,10 +38,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": [
-      "../../binaries/dxf-converter.exe",
-      "../../binaries/sparrow-cli.exe",
-      "resources/oda/**/*"
-    ]
+    "resources": {
+      "resources/oda/": "resources/oda/",
+      "resources/step-unfold/": "resources/step-unfold/"
+    }
   }
 }

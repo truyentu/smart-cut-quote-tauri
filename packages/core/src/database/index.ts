@@ -34,6 +34,12 @@ export * from './taskRepository';
 export * from './reportingRepository';
 export { default as reportingRepository } from './reportingRepository';
 
+export * from './miniErpRepository';
+export { default as miniErpRepository } from './miniErpRepository';
+
+export * from './remnantRepository';
+export { default as remnantRepository } from './remnantRepository';
+
 // Convenience re-exports
 import { getDatabase, closeDatabase } from './connection';
 import { getAppSettings, updateAppSettings, getCompanyInfo, updateCompanyInfo } from './settingsRepository';
@@ -47,8 +53,12 @@ import {
   getTaskById,
   createTask,
   updateTask,
+  completeTask,
+  reopenTask,
+  snoozeAutoTask,
   deleteTask,
   getPendingTasks,
+  getCompletedTasksRecent,
   getOverdueAutoTasks,
   getTasksByQuoteId,
   createAutoTaskForQuote,
@@ -63,6 +73,14 @@ import {
   getTopClients,
   getBusinessReport,
 } from './reportingRepository';
+import {
+  ensureRemnantsTable,
+  getRemnantsForMaterial,
+  getAllRemnants,
+  saveMaterialRemnant,
+  updateRemnantQuantity,
+  deleteMaterialRemnant,
+} from './remnantRepository';
 
 /**
  * Database service object with all common operations
@@ -132,8 +150,12 @@ export const db = {
     getById: getTaskById,
     create: createTask,
     update: updateTask,
+    complete: completeTask,
+    reopen: reopenTask,
+    snooze: snoozeAutoTask,
     delete: deleteTask,
     getPending: getPendingTasks,
+    getCompletedRecent: getCompletedTasksRecent,
     getOverdue: getOverdueAutoTasks,
     getByQuoteId: getTasksByQuoteId,
     createAutoTask: createAutoTaskForQuote,
@@ -148,6 +170,16 @@ export const db = {
     getMaterialUsage,
     getTopClients,
     getBusinessReport,
+  },
+
+  // Remnants (Phase 5)
+  remnants: {
+    ensureTable: ensureRemnantsTable,
+    getForMaterial: getRemnantsForMaterial,
+    getAll: getAllRemnants,
+    save: saveMaterialRemnant,
+    updateQuantity: updateRemnantQuantity,
+    delete: deleteMaterialRemnant,
   },
 };
 

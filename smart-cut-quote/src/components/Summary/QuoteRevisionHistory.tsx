@@ -19,6 +19,7 @@ import HistoryIcon from '@mui/icons-material/History';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { formatCurrency } from '../../lib/formatCurrency';
 import { useI18n } from '../../i18n';
+import { useWebGuestMode } from '../../services/webGuestMode';
 import { getQuoteRevisions, QuoteRevision } from '../../services/database/quoteRepository';
 
 interface Props {
@@ -28,6 +29,7 @@ interface Props {
 
 export default function QuoteRevisionHistory({ quoteId, currentRevision }: Props) {
   const { t } = useI18n();
+  const guestRestricted = useWebGuestMode() !== 'none';
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
   const [revisions, setRevisions] = useState<QuoteRevision[]>([]);
   const [loading, setLoading] = useState(false);
@@ -110,7 +112,7 @@ export default function QuoteRevisionHistory({ quoteId, currentRevision }: Props
                           />
                         )}
                         <Typography variant="body2" color="primary">
-                          {formatCurrency(rev.total)}
+                          {guestRestricted ? '•••' : formatCurrency(rev.total)}
                         </Typography>
                       </Box>
                     }

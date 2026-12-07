@@ -10,6 +10,7 @@
  */
 
 import { getStartPoint, getEndPoint, isClosedEntity } from './dxfParser';
+import { ellipseToPoints, polylineToPoints } from './geometryUtils';
 import type {
   DxfEntity,
   Contour,
@@ -19,6 +20,7 @@ import type {
   Point2D,
   DxfLineEntity,
   DxfArcEntity,
+  DxfEllipseEntity,
   DxfPolylineEntity,
   DxfSplineEntity,
 } from './types';
@@ -40,6 +42,66 @@ function pointsMatch(
   tolerance: number = 0.1
 ): boolean {
   return pointDistance(p1, p2) < tolerance;
+}
+
+function normalizeAngleRad(angleRad: number): number {
+  const twoPi = Math.PI * 2;
+  return ((angleRad % twoPi) + twoPi) % twoPi;
+}
+
+function isAngleInCcwSweep(angle: number, start: number, end: number): boolean {
+  const eps = 1e-9;
+  if (start <= end) {
+    return angle >= start - eps && angle <= end + eps;
+  }
+  // Wraps across 2π -> 0
+  return angle >= start - eps || angle <= end + eps;
+}
+
+export function getArcExtremaPoints(
+  arcEntity: Pick<DxfArcEntity, 'center' | 'radius' | 'startAngle' | 'endAngle' | 'reversed'>
+): Point2D[] {
+  const startPt: Point2D = {
+    x: arcEntity.center.x + arcEntity.radius * Math.cos(arcEntity.startAngle),
+    y: arcEntity.center.y + arcEntity.radius * Math.sin(arcEntity.startAngle),
+  };
+  const endPt: Point2D = {
+    x: arcEntity.center.x + arcEntity.radius * Math.cos(arcEntity.endAngle),
+    y: arcEntity.center.y + arcEntity.radius * Math.sin(arcEntity.endAngle),
+  };
+  const pts: Point2D[] = [startPt, endPt];
+  const rawCcwStart = arcEntity.reversed ? arcEntity.endAngle : arcEntity.startAngle;
+  const rawCcwEnd = arcEntity.reversed ? arcEntity.startAngle : arcEntity.endAngle;
+  const rawDiff = Math.abs(rawCcwEnd - rawCcwStart);
+
+  if (rawDiff < 1e-9) {
+    return pts;
+  }
+
+  const start = normalizeAngleRad(rawCcwStart);
+  const end = normalizeAngleRad(rawCcwEnd);
+  const ccwSweep = normalizeAngleRad(end - start);
+  const cardinalAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+
+  if ((ccwSweep < 1e-6 || Math.abs(ccwSweep - Math.PI * 2) < 1e-6) && rawDiff >= Math.PI * 2 - 1e-6) {
+    for (const a of cardinalAngles) {
+      pts.push({
+        x: arcEntity.center.x + arcEntity.radius * Math.cos(a),
+        y: arcEntity.center.y + arcEntity.radius * Math.sin(a),
+      });
+    }
+    return pts;
+  }
+
+  for (const a of cardinalAngles) {
+    if (isAngleInCcwSweep(a, start, end)) {
+      pts.push({
+        x: arcEntity.center.x + arcEntity.radius * Math.cos(a),
+        y: arcEntity.center.y + arcEntity.radius * Math.sin(a),
+      });
+    }
+  }
+  return pts;
 }
 
 /**
@@ -68,22 +130,36 @@ function getEntityPointsForBounds(entity: DxfEntity): Point2D[] {
 
     case 'ARC': {
       const arcEntity = entity as DxfArcEntity;
-      points.push(arcEntity.center);
-      points.push(getStartPoint(entity));
-      points.push(getEndPoint(entity));
+      points.push(...getArcExtremaPoints(arcEntity));
       break;
     }
 
     case 'LWPOLYLINE':
     case 'POLYLINE': {
       const polyEntity = entity as DxfPolylineEntity;
-      points.push(...polyEntity.vertices);
+      const hasBulge = (polyEntity.vertices || []).some((v) => v.bulge && Math.abs(v.bulge) > 1e-7);
+      if (hasBulge) {
+        for (const [x, y] of polylineToPoints(polyEntity, 16)) {
+          points.push({ x, y });
+        }
+      } else {
+        points.push(...polyEntity.vertices);
+      }
       break;
     }
 
-    case 'ELLIPSE':
-      points.push(entity.center);
+    case 'ELLIPSE': {
+      const ellipseEntity = entity as DxfEllipseEntity;
+      const sampled = ellipseToPoints(ellipseEntity, 32);
+      if (sampled.length > 0) {
+        for (const [x, y] of sampled) {
+          points.push({ x, y });
+        }
+      } else {
+        points.push(ellipseEntity.center);
+      }
       break;
+    }
 
     case 'SPLINE': {
       const splineEntity = entity as DxfSplineEntity;

@@ -23,3 +23,26 @@ fn rejects_expired_lease() {
     let err = verify_lease_with_public_key_at(TOKEN, PUB_B64, "abc", 201).unwrap_err();
     assert!(matches!(err, LicenseVerifyError::Expired));
 }
+
+#[test]
+fn rejects_empty_public_key_and_non_eddsa_alg() {
+    let empty_err = verify_lease_with_public_key_at(TOKEN, "", "abc", 150).unwrap_err();
+    assert!(matches!(empty_err, LicenseVerifyError::BadPublicKey));
+
+    // Craft header with alg="none" (even with original payload & sig -> must fail before verify)
+    let mut parts = TOKEN.split('.');
+    let _hdr = parts.next().unwrap();
+    let payload = parts.next().unwrap();
+    let sig = parts.next().unwrap();
+    let none_hdr = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0";
+    let forged = format!("{none_hdr}.{payload}.{sig}");
+    let alg_err = verify_lease_with_public_key_at(&forged, PUB_B64, "abc", 150).unwrap_err();
+    assert!(matches!(alg_err, LicenseVerifyError::BadToken));
+}
+
+#[test]
+fn rejects_far_future_iat() {
+    // TOKEN has iat = 100; evaluating at now_ts = -500 means iat is 600s in the future (> 300s skew)
+    let err = verify_lease_with_public_key_at(TOKEN, PUB_B64, "abc", -500).unwrap_err();
+    assert!(matches!(err, LicenseVerifyError::InvalidPayload));
+}

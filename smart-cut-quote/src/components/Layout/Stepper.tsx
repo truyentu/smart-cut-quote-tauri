@@ -4,26 +4,32 @@
  * Dashboard is not included in stepper
  */
 
-import { Box, styled } from '@mui/material';
+import { Box, ButtonBase, styled } from '@mui/material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import SettingsIcon from '@mui/icons-material/Settings';
 import GridViewIcon from '@mui/icons-material/GridView';
 import DescriptionIcon from '@mui/icons-material/Description';
 import { useI18n } from '../../i18n';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 
 const StepperContainer = styled(Box)(({ theme }) => ({
   display: 'flex',
   justifyContent: 'center',
   alignItems: 'center',
+  flexShrink: 0,
   gap: theme.spacing(1),
-  padding: theme.spacing(1, 2),
+  padding: theme.spacing(0.75, 2),
   backgroundColor: '#f8f9fa',
   borderBottom: '1px solid #e0e0e0',
   overflowX: 'auto',
   overflowY: 'hidden',
+  '@media (max-height: 820px)': {
+    padding: theme.spacing(0.4, 1.5),
+    gap: theme.spacing(0.5),
+  },
   [theme.breakpoints.up('xl')]: {
-    padding: theme.spacing(1.5, 4),
+    padding: theme.spacing(1.25, 4),
     gap: theme.spacing(2),
   },
 }));
@@ -40,6 +46,9 @@ const StepItem = styled(Box, {
     borderRadius: '8px',
     transition: 'all 0.2s ease',
     opacity: active ? 1 : completed ? 0.8 : 0.4,
+    '@media (max-height: 820px)': {
+      padding: '2px 8px',
+    },
     '&:hover': {
       opacity: 1,
       backgroundColor: 'rgba(0, 0, 0, 0.04)',
@@ -50,8 +59,8 @@ const StepItem = styled(Box, {
 const IconWrapper = styled(Box, {
   shouldForwardProp: (prop) => prop !== 'active',
 })<{ active?: boolean }>(({ active, theme }) => ({
-  width: 44,
-  height: 44,
+  width: 40,
+  height: 40,
   borderRadius: '50%',
   display: 'flex',
   alignItems: 'center',
@@ -61,14 +70,22 @@ const IconWrapper = styled(Box, {
   marginBottom: 4,
   transition: 'all 0.2s ease',
   '& svg': {
-    fontSize: 24,
+    fontSize: 22,
+  },
+  '@media (max-height: 820px)': {
+    width: 32,
+    height: 32,
+    marginBottom: 2,
+    '& svg': {
+      fontSize: 18,
+    },
   },
   [theme.breakpoints.up('xl')]: {
-    width: 56,
-    height: 56,
-    marginBottom: 6,
+    width: 52,
+    height: 52,
+    marginBottom: 5,
     '& svg': {
-      fontSize: 30,
+      fontSize: 28,
     },
   },
 }));
@@ -80,37 +97,101 @@ const StepLabel = styled('span', {
   fontWeight: active ? 600 : 400,
   color: active ? '#1976d2' : '#666',
   whiteSpace: 'nowrap',
+  '@media (max-height: 820px)': {
+    fontSize: 11,
+  },
 }));
 
 const Connector = styled(Box, {
   shouldForwardProp: (prop) => prop !== 'completed',
 })<{ completed?: boolean }>(({ completed, theme }) => ({
-  width: 72,
+  width: 64,
   height: 3,
   backgroundColor: completed ? '#1976d2' : '#e0e0e0',
-  margin: '0 8px',
-  marginBottom: 24,
+  margin: '0 6px',
+  marginBottom: 22,
+  '@media (max-height: 820px)': {
+    width: 44,
+    margin: '0 4px',
+    marginBottom: 17,
+  },
   [theme.breakpoints.up('xl')]: {
-    width: 120,
-    margin: '0 16px',
-    marginBottom: 28,
+    width: 112,
+    margin: '0 14px',
+    marginBottom: 26,
   },
 }));
 
 export default function Stepper() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const isVi = language === 'vi';
   const navigate = useNavigate();
   const location = useLocation();
+  const { isMobile } = useResponsiveLayout();
 
   const steps = [
-    { label: t.stepper.upload, path: '/upload', icon: UploadFileIcon },
-    { label: t.stepper.library, path: '/library', icon: SettingsIcon },
-    { label: t.stepper.nesting, path: '/nesting', icon: GridViewIcon },
-    { label: t.stepper.summary, path: '/summary', icon: DescriptionIcon },
+    { label: t.stepper.upload, shortLabel: isVi ? '1. File' : '1. Files', path: '/upload', icon: UploadFileIcon },
+    { label: t.stepper.library, shortLabel: isVi ? '2. Chi tiết' : '2. Parts', path: '/library', icon: SettingsIcon },
+    { label: t.stepper.nesting, shortLabel: isVi ? '3. Xếp phôi' : '3. Nest', path: '/nesting', icon: GridViewIcon },
+    { label: t.stepper.summary, shortLabel: isVi ? '4. Báo giá' : '4. Quote', path: '/summary', icon: DescriptionIcon },
   ];
 
   // Find current step index based on path
   const currentStepIndex = steps.findIndex((step) => step.path === location.pathname);
+
+  // On Mobile (< 768px): show compact single-row stepper ONLY on the 4 quote workflow routes
+  if (isMobile) {
+    if (currentStepIndex === -1) {
+      return null;
+    }
+    return (
+      <Box
+        data-testid="mobile-stepper"
+        sx={{
+          px: 1,
+          py: 0.75,
+          bgcolor: '#ffffff',
+          borderBottom: '1px solid #e2e8f0',
+          flexShrink: 0,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          gap: 0.5,
+        }}
+      >
+        {steps.map((step, index) => {
+          const isActive = index === currentStepIndex;
+          const isCompleted = index < currentStepIndex;
+          return (
+            <ButtonBase
+              key={step.path}
+              onClick={() => navigate(step.path)}
+              data-testid={`mobile-step-${index + 1}`}
+              sx={{
+                minHeight: 34,
+                px: 0.5,
+                py: 0.5,
+                borderRadius: 1.5,
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                lineHeight: 1.15,
+                textAlign: 'center',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                bgcolor: isActive ? '#1976d2' : isCompleted ? '#EFF6FF' : '#F1F5F9',
+                color: isActive ? '#ffffff' : isCompleted ? '#1D4ED8' : '#64748B',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {step.shortLabel}
+              </Box>
+            </ButtonBase>
+          );
+        })}
+      </Box>
+    );
+  }
 
   // Don't show stepper on settings page only
   if (location.pathname === '/settings') {

@@ -19,11 +19,16 @@ import {
 } from '@mui/material';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
-import { readTextFile } from '@tauri-apps/plugin-fs';
+import { getAppPlatform } from '../../platform';
 import DxfParser from 'dxf-parser';
 import { useQuoteStore } from '../../stores/quoteStore';
-import { isAnnotationLineType } from '../../lib/dxf-converter/lineClassifier';
+import { getArcExtremaPoints } from '../../lib/dxf-converter/contourBuilder';
+import {
+  isAnnotationLineType,
+  isNonCuttingSheetMetalLayer,
+} from '../../lib/dxf-converter/lineClassifier';
 import { useI18n } from '../../i18n';
+import { PART_RENDER_STYLE, drawStudioBackground } from './partRenderStyle';
 
 interface DxfViewerProps {
   filePath: string;
@@ -103,6 +108,7 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
       renderDxfToCanvas(dxfData, currentRenderRequestId);
     };
 
+    if (typeof ResizeObserver === 'undefined') return;
     const resizeObserver = new ResizeObserver(handleResize);
     if (containerRef.current) {
       resizeObserver.observe(containerRef.current);
@@ -119,7 +125,9 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
       setError(null);
 
       // Read DXF file content using Tauri API
-      const content = await readTextFile(path);
+      // Managed CAD copies are not selected through a file dialog. Use the same
+      // native DXF reader as the editor; dialog-granted plugin-fs scope is absent.
+      const content = await getAppPlatform().files.readTextFile(path);
 
       // Check if this request is still valid (not superseded by a newer request)
       if (loadRequestRef.current !== requestId) {
@@ -144,21 +152,30 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
       setDxfData(dxf);
       setLoading(false);
 
-      // Count internal lines (annotation line types like CENTER, HIDDEN, etc.)
+      // Count internal lines (annotation line types + sheet-metal bend/mark layers)
       if (dxf.entities) {
-        const internalCount = dxf.entities.filter((entity: any) =>
-          isAnnotationLineType(entity.lineType)
+        const internalCount = dxf.entities.filter(
+          (entity: any) =>
+            isAnnotationLineType(entity.lineType) ||
+            isNonCuttingSheetMetalLayer(entity.layer)
         ).length;
         setInternalLinesCount(internalCount);
       }
 
-      // Calculate metadata (cutLength, pierceCount, etc.)
-      if (fileId && dxf.entities) {
+      // Calculate metadata (cutLength, pierceCount, etc.) only if verified contour metadata is missing
+      const file = useQuoteStore.getState().files.find(f => f.id === fileId && f.path === path);
+      // Uploaded DXF parts, CAD parts, and sheet-metal parts already carry verified contour metrics
+      // from analyzeDxfForParts / contourBuilder; fallback entity summing must not overwrite them.
+      const hasVerifiedGeometry = Boolean(file?.metadata || file?.partPolygon || file?.sheetMetalMeta);
+      if (fileId && dxf.entities && !hasVerifiedGeometry) {
         const metadata = calculateMetadata(dxf.entities);
         const isClosed = validateClosedContours(dxf.entities);
 
         updateFile(fileId, {
-          metadata,
+          metadata: {
+            ...(file?.metadata || {}),
+            ...metadata,
+          },
           status: isClosed ? 'ok' : 'error'
         });
       }
@@ -179,6 +196,12 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     let hasOpenContours = false;
 
     entities.forEach((entity: any) => {
+      if (
+        isAnnotationLineType(entity.lineType) ||
+        isNonCuttingSheetMetalLayer(entity.layer)
+      ) {
+        return;
+      }
       switch (entity.type) {
         case 'CIRCLE':
           // Circles are always closed
@@ -388,8 +411,13 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     // --- Pre-filter: collect endpoints of large open entities for connectivity check ---
     const largeEndpoints: Array<{ x: number; y: number }> = [];
     for (const entity of entities) {
-      // Skip annotation line types
-      if (isAnnotationLineType(entity.lineType)) continue;
+      // Skip annotation line types & non-cutting sheet-metal layers
+      if (
+        isAnnotationLineType(entity.lineType) ||
+        isNonCuttingSheetMetalLayer(entity.layer)
+      ) {
+        continue;
+      }
 
       const maxDim = entityMaxDimension(entity);
       if (maxDim < MIN_REAL_ENTITY_DIM) continue;
@@ -427,8 +455,11 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
 
     // --- Main pass: calculate cut length, pierce count, and bounds ---
     entities.forEach((entity: any) => {
-      // 1) Skip annotation line types (CENTER, HIDDEN, PHANTOM, etc.)
-      if (isAnnotationLineType(entity.lineType)) {
+      // 1) Skip annotation line types & non-cutting sheet-metal layers (BEND*, COUNTERSINK_MARK, FORMING_MARK)
+      if (
+        isAnnotationLineType(entity.lineType) ||
+        isNonCuttingSheetMetalLayer(entity.layer)
+      ) {
         filteredCount++;
         return;
       }
@@ -524,11 +555,12 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
             if (angleDiff < 0) angleDiff += 2 * Math.PI;
             totalCutLength += entity.radius * angleDiff;
 
-            // Update bounds (simplified - use full circle bounds)
-            minX = Math.min(minX, entity.center.x - entity.radius);
-            maxX = Math.max(maxX, entity.center.x + entity.radius);
-            minY = Math.min(minY, entity.center.y - entity.radius);
-            maxY = Math.max(maxY, entity.center.y + entity.radius);
+            for (const pt of getArcExtremaPoints(entity)) {
+              minX = Math.min(minX, pt.x);
+              maxX = Math.max(maxX, pt.x);
+              minY = Math.min(minY, pt.y);
+              maxY = Math.max(maxY, pt.y);
+            }
           }
           break;
 
@@ -671,12 +703,9 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     // This ensures each render starts with a clean slate
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-    // Clear canvas
+    // Clear canvas with unified Light Engineering Studio background
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // Set canvas background to white
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawStudioBackground(ctx, canvas.width, canvas.height);
 
     if (!dxf.entities || dxf.entities.length === 0) {
       return;
@@ -730,12 +759,15 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     ctx.translate(-centerX, -centerY);
 
     // Draw entities
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 1 / finalScale;
+    ctx.strokeStyle = PART_RENDER_STYLE.exteriorStroke;
+    ctx.lineWidth = 1.6 / finalScale;
 
     dxf.entities.forEach((entity: any) => {
-      // Skip internal lines (annotation line types) if hideInternalLines is enabled
-      if (hideInternalLines && isAnnotationLineType(entity.lineType)) {
+      // Skip internal lines (annotation line types & non-cutting sheet-metal layers) if hideInternalLines is enabled
+      if (
+        hideInternalLines &&
+        (isAnnotationLineType(entity.lineType) || isNonCuttingSheetMetalLayer(entity.layer))
+      ) {
         return;
       }
       drawEntity(ctx, entity, finalScale);
@@ -758,6 +790,12 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     };
 
     entities.forEach((entity: any) => {
+      if (
+        hideInternalLines &&
+        (isAnnotationLineType(entity.lineType) || isNonCuttingSheetMetalLayer(entity.layer))
+      ) {
+        return;
+      }
       try {
         switch (entity.type) {
           case 'LINE':
@@ -774,23 +812,10 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
             break;
 
           case 'ARC':
-            if (entity.center && entity.radius) {
-              // Calculate actual arc bounds
-              // NOTE: dxf-parser outputs angles in RADIANS (already converted)
-              const { center, radius, startAngle, endAngle } = entity;
-              const start = startAngle;
-              const end = endAngle;
-
-              // Check if arc crosses quadrant boundaries
-              updateBounds(center.x + radius * Math.cos(start), center.y + radius * Math.sin(start));
-              updateBounds(center.x + radius * Math.cos(end), center.y + radius * Math.sin(end));
-
-              // Check quadrant boundaries (0, 90, 180, 270 degrees)
-              [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2].forEach(angle => {
-                if ((start <= angle && angle <= end) || (start > end && (angle >= start || angle <= end))) {
-                  updateBounds(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle));
-                }
-              });
+            if (entity.center && entity.radius && entity.startAngle !== undefined && entity.endAngle !== undefined) {
+              for (const pt of getArcExtremaPoints(entity)) {
+                updateBounds(pt.x, pt.y);
+              }
             }
             break;
 
@@ -869,16 +894,17 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
 
   const drawEntity = (ctx: CanvasRenderingContext2D, entity: any, scale: number) => {
     try {
-      // Set color based on entity color (if available)
-      const strokeColor = (entity.color !== undefined && entity.color !== null)
-        ? getColorFromIndex(entity.color)
-        : '#000000';
+      const isNonCut =
+        isAnnotationLineType(entity.lineType) ||
+        isNonCuttingSheetMetalLayer(entity.layer);
 
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 0.5 / scale;
-
-      // Set fill color for closed shapes
-      ctx.fillStyle = '#CCCCCC';
+      // Unified Light Engineering Studio styling for raw fallback DXF preview
+      ctx.strokeStyle = isNonCut
+        ? PART_RENDER_STYLE.internalLineStroke
+        : PART_RENDER_STYLE.exteriorStroke;
+      ctx.lineWidth = (isNonCut ? 1.4 : 1.6) / scale;
+      ctx.setLineDash(isNonCut ? [4 / scale, 3 / scale] : []);
+      ctx.fillStyle = PART_RENDER_STYLE.exteriorStroke;
 
       switch (entity.type) {
         case 'LINE':
@@ -953,7 +979,7 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
               }
             }
 
-            // Close if needed
+            // Close if needed (no opaque gray fill so inner holes remain clearly visible)
             const isClosed = entity.shape || entity.closed;
             if (isClosed) {
               // Handle closing segment with bulge
@@ -962,7 +988,6 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
                 drawBulge(ctx, lastVertex, firstVertex, lastVertex.bulge);
               }
               ctx.closePath();
-              ctx.fill();
             }
 
             ctx.stroke();
@@ -1031,10 +1056,6 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
 
             ctx.restore();
 
-            // Fill only if it's a full ellipse
-            if (isFullEllipse) {
-              ctx.fill();
-            }
             ctx.stroke();
           }
           break;
@@ -1087,7 +1108,9 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
           }
           break;
       }
+      ctx.setLineDash([]);
     } catch (err) {
+      ctx.setLineDash([]);
       console.warn('Failed to render entity:', entity.type, err);
     }
   };
@@ -1105,25 +1128,6 @@ export default function DxfViewer({ filePath, fileId }: DxfViewerProps) {
     const endAngle = Math.atan2(v1.y - centerY, v1.x - centerX);
 
     ctx.arc(centerX, centerY, Math.abs(radius), startAngle, endAngle, bulge < 0);
-  };
-
-  // Helper function to get color from AutoCAD color index
-  const getColorFromIndex = (colorIndex: number): string => {
-    // AutoCAD standard colors (simplified)
-    const colors: { [key: number]: string } = {
-      0: '#000000', // ByBlock
-      1: '#FF0000', // Red
-      2: '#FFFF00', // Yellow
-      3: '#00FF00', // Green
-      4: '#00FFFF', // Cyan
-      5: '#0000FF', // Blue
-      6: '#FF00FF', // Magenta
-      7: '#FFFFFF', // White/Black
-      8: '#808080', // Gray
-      9: '#C0C0C0', // Light Gray
-    };
-
-    return colors[colorIndex] || '#000000';
   };
 
   // Mouse wheel handler for zooming

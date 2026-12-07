@@ -1,0 +1,29 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/videos/*.vtt
+  Content-Type: text/vtt; charset=utf-8
+  Cache-Control: public, max-age=86400
+
+/videos/*.mp4
+  Content-Type: video/mp4
+  Cache-Control: public, max-age=604800
+
+/videos/*.webm
+  Content-Type: video/webm
+  Cache-Control: public, max-age=604800
+
+/downloads/*.exe
+  Content-Type: application/vnd.microsoft.portable-executable
+  Content-Disposition: attachment
+  Cache-Control: public, max-age=86400
+
+/downloads/*.msi
+  Content-Type: application/x-msi
+  Content-Disposition: attachment
+  Cache-Control: public, max-age=86400

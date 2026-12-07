@@ -4,6 +4,7 @@
 import { Alert, AlertTitle, Box, Typography, Button } from '@mui/material';
 import HistoryIcon from '@mui/icons-material/History';
 import { formatCurrency } from '../../lib/formatCurrency';
+import { useWebGuestMode } from '../../services/webGuestMode';
 
 export interface DuplicateMatch {
   quoteNumber: string;
@@ -19,7 +20,8 @@ interface Props {
 }
 
 export default function DuplicatePartAlert({ matches, onReusePrice }: Props) {
-  if (!matches.length) return null;
+  const guestRestricted = useWebGuestMode() !== 'none';
+  if (!matches.length || guestRestricted) return null;
 
   const latest = matches[0];
   const dateStr = new Date(latest.quoteDate).toLocaleDateString('vi-VN');

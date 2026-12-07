@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Mutex, OnceLock,
+};
 
 pub mod api;
 pub mod error;
@@ -10,7 +13,7 @@ pub mod scheduler;
 pub mod storage;
 pub mod verify;
 
-pub const TRIAL_DAYS: i64 = 7;
+pub const TRIAL_DAYS: i64 = 30;
 pub const DEFAULT_CHECK_INTERVAL_SECONDS: u64 = 7 * 24 * 60 * 60;
 pub const DEFAULT_LICENSE_PUBLIC_KEY: &str = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
 
@@ -47,6 +50,8 @@ pub enum LicenseState {
 }
 
 static LICENSE_STATE: OnceLock<Mutex<LicenseState>> = OnceLock::new();
+static STARTUP_INITIALIZED: AtomicBool = AtomicBool::new(false);
+static STATE_MUTATION_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 fn state_cell() -> &'static Mutex<LicenseState> {
     LICENSE_STATE.get_or_init(|| Mutex::new(LicenseState::NotActivated))
@@ -58,14 +63,52 @@ pub fn get_state() -> LicenseState {
 
 pub fn set_state(next: LicenseState) {
     *state_cell().lock().unwrap() = next;
+    STATE_MUTATION_EPOCH.fetch_add(1, Ordering::AcqRel);
+    STARTUP_INITIALIZED.store(true, Ordering::Release);
+}
+
+pub fn state_epoch() -> u64 {
+    STATE_MUTATION_EPOCH.load(Ordering::Acquire)
+}
+
+pub fn is_startup_initialized() -> bool {
+    STARTUP_INITIALIZED.load(Ordering::Acquire)
+}
+
+pub fn reset_startup_gate_for_test() {
+    *state_cell().lock().unwrap() = LicenseState::NotActivated;
+    STATE_MUTATION_EPOCH.fetch_add(1, Ordering::AcqRel);
+    STARTUP_INITIALIZED.store(false, Ordering::Release);
 }
 
 pub fn public_key_b64() -> &'static str {
-    option_env!("SMARTCUT_LICENSE_PUBLIC_KEY").unwrap_or(DEFAULT_LICENSE_PUBLIC_KEY)
+    #[cfg(any(test, debug_assertions))]
+    {
+        option_env!("SMARTCUT_LICENSE_PUBLIC_KEY").unwrap_or(DEFAULT_LICENSE_PUBLIC_KEY)
+    }
+    #[cfg(not(any(test, debug_assertions)))]
+    {
+        // Release builds fail closed: never fall back to the public RFC 8032 test vector key.
+        match option_env!("SMARTCUT_LICENSE_PUBLIC_KEY") {
+            Some(k) if !k.is_empty() && k != DEFAULT_LICENSE_PUBLIC_KEY => k,
+            _ => "",
+        }
+    }
 }
 
 pub fn server_url() -> &'static str {
-    option_env!("LICENSE_SERVER_URL").unwrap_or("http://127.0.0.1:8787")
+    #[cfg(any(test, debug_assertions))]
+    {
+        option_env!("LICENSE_SERVER_URL").unwrap_or("http://127.0.0.1:8787")
+    }
+    #[cfg(not(any(test, debug_assertions)))]
+    {
+        // Release builds require HTTPS and never fall back to plaintext localhost.
+        match option_env!("LICENSE_SERVER_URL") {
+            Some(url) if url.starts_with("https://") => url,
+            _ => "",
+        }
+    }
 }
 
 pub fn configured_check_interval_seconds() -> u64 {

@@ -5,8 +5,9 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { readTextFile } from '@tauri-apps/plugin-fs';
+import { getAppPlatform } from '../../platform';
 import DxfParser from 'dxf-parser';
+import { getArcExtremaPoints } from '../../lib/dxf-converter/contourBuilder';
 
 interface DxfThumbnailProps {
   filePath: string;
@@ -36,7 +37,7 @@ export default function DxfThumbnail({ filePath, size = 80, version }: DxfThumbn
     const loadAndRender = async () => {
       try {
         // Read DXF file
-        const content = await readTextFile(filePath);
+        const content = await getAppPlatform().files.readTextFile(filePath);
 
         // Parse DXF
         const parser = new DxfParser();
@@ -109,9 +110,9 @@ export default function DxfThumbnail({ filePath, size = 80, version }: DxfThumbn
     // Set transform for proper coordinate system (Y-axis flip)
     ctx.setTransform(scale, 0, 0, -scale, offsetX, offsetY);
 
-    // Set drawing style
-    ctx.strokeStyle = '#333';
-    ctx.lineWidth = 1 / scale; // Scale line width to maintain visibility
+    // Set drawing style (unified crisp dark outline matching Light Engineering Studio)
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.5 / scale; // Scale line width to maintain visibility
 
     // Draw entities
     dxf.entities.forEach((entity: any) => {
@@ -148,12 +149,13 @@ export default function DxfThumbnail({ filePath, size = 80, version }: DxfThumbn
           break;
 
         case 'ARC':
-          if (entity.center && entity.radius) {
-            // Simplified: use full circle bounds
-            minX = Math.min(minX, entity.center.x - entity.radius);
-            maxX = Math.max(maxX, entity.center.x + entity.radius);
-            minY = Math.min(minY, entity.center.y - entity.radius);
-            maxY = Math.max(maxY, entity.center.y + entity.radius);
+          if (entity.center && entity.radius && entity.startAngle !== undefined && entity.endAngle !== undefined) {
+            for (const pt of getArcExtremaPoints(entity)) {
+              minX = Math.min(minX, pt.x);
+              maxX = Math.max(maxX, pt.x);
+              minY = Math.min(minY, pt.y);
+              maxY = Math.max(maxY, pt.y);
+            }
           }
           break;
 
@@ -236,6 +238,7 @@ export default function DxfThumbnail({ filePath, size = 80, version }: DxfThumbn
         width={size}
         height={size}
         style={{
+          display: 'block',
           width: `${size}px`,
           height: `${size}px`,
           backgroundColor: '#f5f5f5',
@@ -250,6 +253,7 @@ export default function DxfThumbnail({ filePath, size = 80, version }: DxfThumbn
       width={size}
       height={size}
       style={{
+        display: 'block',
         width: `${size}px`,
         height: `${size}px`,
         backgroundColor: '#fff',

@@ -365,6 +365,134 @@ tr:last-child td {
   transform: translateY(0);
 }
 
+.hidden {
+  display: none !important;
+}
+
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.tab-btn {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tab-btn.active {
+  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+button.ok {
+  background: #079455;
+}
+
+button.purple {
+  background: #6941c6;
+}
+
+.btn-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-decoration: none;
+  color: #fff;
+  background: #0068ff;
+}
+
+.status.pending_zalo {
+  color: #a15c00;
+  background: var(--warn-soft);
+}
+
+.status.hot_lead {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.status.trial_active {
+  color: #175cd3;
+  background: #eff8ff;
+}
+
+.status.contacted {
+  color: #6941c6;
+  background: #f4f3ff;
+}
+
+.status.paid {
+  color: #067647;
+  background: var(--ok-soft);
+}
+
+.usage-hit {
+  color: var(--danger);
+  font-weight: 800;
+}
+
+.lead-note {
+  min-width: 180px;
+  font-size: 0.85rem;
+  padding: 8px;
+}
+
+.lead-status-select {
+  margin-top: 6px;
+  padding: 6px;
+  font-size: 0.82rem;
+}
+
+.reset-code-big {
+  text-align: center;
+  padding: 14px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: #fff8eb;
+  border: 2px dashed var(--accent);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 1.5rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+dialog {
+  border: 0;
+  border-radius: 26px;
+  padding: 0;
+  width: min(500px, calc(100vw - 24px));
+  box-shadow: var(--shadow);
+}
+
+dialog::backdrop {
+  background: rgba(16, 24, 40, 0.45);
+}
+
 @media (max-width: 1100px) {
   .workspace {
     grid-template-columns: 1fr;

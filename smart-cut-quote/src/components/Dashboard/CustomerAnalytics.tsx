@@ -35,9 +35,12 @@ import type {
 } from '../../types/analytics';
 import { formatCurrency } from '../../lib/formatCurrency';
 import { useI18n } from '../../i18n';
+import { useWebGuestMode } from '../../services/webGuestMode';
+import GuestLockedPriceBadge from '../SaaS/GuestLockedPriceBadge';
 
 export default function CustomerAnalytics() {
   const { t } = useI18n();
+  const guestRestricted = useWebGuestMode() !== 'none';
 
   const PERIOD_OPTIONS: { value: AnalyticsPeriod; label: string; days?: number }[] = [
     { value: '30_days', label: t.dashboard.days30, days: 30 },
@@ -178,13 +181,14 @@ export default function CustomerAnalytics() {
 
         {/* Period Filter */}
         {selectedClient && (
-          <Box sx={{ mb: 3, display: 'flex', justifyContent: 'center' }}>
+          <Box sx={{ mb: 3, display: 'flex', justifyContent: 'center', overflowX: 'auto', maxWidth: '100%' }}>
             <ToggleButtonGroup
               value={period}
               exclusive
               onChange={handlePeriodChange}
               size="small"
               disabled={loading}
+              sx={{ flexWrap: 'nowrap' }}
             >
               {PERIOD_OPTIONS.map((option) => (
                 <ToggleButton key={option.value} value={option.value}>
@@ -276,8 +280,12 @@ export default function CustomerAnalytics() {
                       {t.dashboard.completedRevenue}
                     </Typography>
                   </Box>
-                  <Typography variant="h5" fontWeight={600} color="success.main">
-                    {formatCurrency(analytics.financial.completedRevenue)}
+                  <Typography variant="h5" component="div" fontWeight={600} color="success.main">
+                    {guestRestricted ? (
+                      <GuestLockedPriceBadge compact reason="view_price" />
+                    ) : (
+                      formatCurrency(analytics.financial.completedRevenue)
+                    )}
                   </Typography>
                 </Paper>
               </Grid>
@@ -291,8 +299,12 @@ export default function CustomerAnalytics() {
                       {t.dashboard.inProduction}
                     </Typography>
                   </Box>
-                  <Typography variant="h5" fontWeight={600} color="warning.main">
-                    {formatCurrency(analytics.financial.inProductionValue)}
+                  <Typography variant="h5" component="div" fontWeight={600} color="warning.main">
+                    {guestRestricted ? (
+                      <GuestLockedPriceBadge compact reason="view_price" />
+                    ) : (
+                      formatCurrency(analytics.financial.inProductionValue)
+                    )}
                   </Typography>
                 </Paper>
               </Grid>
@@ -306,8 +318,12 @@ export default function CustomerAnalytics() {
                       {t.dashboard.avgOrderValue}
                     </Typography>
                   </Box>
-                  <Typography variant="h5" fontWeight={600} color="primary.main">
-                    {formatCurrency(analytics.financial.averageOrderValue)}
+                  <Typography variant="h5" component="div" fontWeight={600} color="primary.main">
+                    {guestRestricted ? (
+                      <GuestLockedPriceBadge compact reason="view_price" />
+                    ) : (
+                      formatCurrency(analytics.financial.averageOrderValue)
+                    )}
                   </Typography>
                 </Paper>
               </Grid>

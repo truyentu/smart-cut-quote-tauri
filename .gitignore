@@ -4,6 +4,9 @@ nul
 # Dependencies
 node_modules/
 
+# Isolated feature workspaces
+.worktrees/
+
 # Build output
 .next/
 out/
@@ -38,3 +41,19 @@ license-admin-desktop/src-tauri/gen/
 # Locally installed ODA converter runtime; keep setup instructions in Git
 smart-cut-quote/src-tauri/resources/oda/*
 !smart-cut-quote/src-tauri/resources/oda/README.md
+
+# C++20 / WASM intermediate build directories
+step-unfold-engine/build-msvc/
+step-unfold-wasm/pkg/
+
+# Local browser QA profiles (cookies/tokens/caches — NEVER commit)
+.qa-edge-*/
+marketing-web/.qa-edge-*/
+
+# Heavy Inspire UI drafts, approvals & raw UI survey dumps (keep docs/*.md & STEP research papers)
+docs/drafts/
+docs/approved/
+docs/approved-view/
+docs/approval-history/
+docs/references/*
+!docs/references/step-sheet-metal-papers/

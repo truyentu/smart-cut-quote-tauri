@@ -9,6 +9,9 @@ import TrendingFlatIcon from '@mui/icons-material/TrendingFlat';
 import type { RevenueKPIs } from '../../types/reporting';
 import { formatCurrency } from '../../lib/formatCurrency';
 import { useI18n } from '../../i18n';
+import { useWebGuestMode } from '../../services/webGuestMode';
+import GuestLockedPriceBadge from '../SaaS/GuestLockedPriceBadge';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 
 interface Props {
   kpis: RevenueKPIs;
@@ -17,12 +20,14 @@ interface Props {
 export default function KPICards({ kpis }: Props) {
   const { t } = useI18n();
   const rpt = t.reports;
+  const guestRestricted = useWebGuestMode() !== 'none';
+  const { isMobile } = useResponsiveLayout();
 
   const cards = [
     {
       label: rpt.totalRevenue,
-      value: formatCurrency(kpis.totalRevenue),
-      trend: kpis.revenueTrend,
+      value: guestRestricted ? <GuestLockedPriceBadge compact reason="view_price" /> : formatCurrency(kpis.totalRevenue),
+      trend: guestRestricted ? undefined : kpis.revenueTrend,
       color: '#2196f3',
     },
     {
@@ -38,20 +43,32 @@ export default function KPICards({ kpis }: Props) {
     },
     {
       label: rpt.avgOrderValue,
-      value: formatCurrency(kpis.averageOrderValue),
+      value: guestRestricted ? <GuestLockedPriceBadge compact reason="view_price" /> : formatCurrency(kpis.averageOrderValue),
       color: '#00bcd4',
     },
   ];
 
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2 }}>
+    <Box
+      data-testid="reports-kpi-grid"
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' },
+        gap: isMobile ? 1.25 : 2,
+      }}
+    >
       {cards.map((card, i) => (
         <Card key={i} elevation={1}>
-          <CardContent sx={{ py: 2, '&:last-child': { pb: 2 } }}>
-            <Typography variant="body2" color="text.secondary" noWrap>
+          <CardContent sx={{ p: isMobile ? 1.25 : 2, '&:last-child': { pb: isMobile ? 1.25 : 2 } }}>
+            <Typography variant={isMobile ? 'caption' : 'body2'} color="text.secondary" noWrap sx={{ display: 'block' }}>
               {card.label}
             </Typography>
-            <Typography variant="h5" fontWeight={700} sx={{ color: card.color, mt: 0.5 }}>
+            <Typography
+              variant={isMobile ? 'subtitle1' : 'h5'}
+              component="div"
+              fontWeight={700}
+              sx={{ color: card.color, mt: 0.5, fontSize: isMobile ? '1rem' : undefined, wordBreak: 'break-word' }}
+            >
               {card.value}
             </Typography>
             <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.5 }}>

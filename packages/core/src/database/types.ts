@@ -3,6 +3,9 @@
  * Type definitions for all database entities
  */
 
+import type { BendCompensationMode, ShopBendDeductionRule } from '../types/stepUnfold';
+export type { BendCompensationMode, ShopBendDeductionRule };
+
 // =====================================================
 // Settings
 // =====================================================
@@ -11,6 +14,20 @@ export interface Setting {
   value: string;
   created_at?: string;
   updated_at?: string;
+}
+
+export type MaterialSelectionMode = 'full' | 'auto_collapse' | 'fixed_default';
+
+export type CuttingPricingMode = 'length_x_thickness' | 'price_per_meter' | 'hourly_rate';
+
+export type BendingPricingMode = 'per_stroke_tier' | 'per_meter_tier' | 'linear_legacy';
+
+export type HoleFeeCombinationMode = 'max_only' | 'additive';
+
+export interface BendingThicknessTier {
+  maxThicknessMm: number;
+  ratePerStroke: number;
+  ratePerMeter: number;
 }
 
 export interface AppSettings {
@@ -29,6 +46,46 @@ export interface AppSettings {
   small_hole_threshold: number;      // mm perimeter — hole < threshold = "small hole"
   free_small_holes: number;          // free small holes per part before surcharge
   small_hole_surcharge: number;      // cost per small hole exceeding free count
+  // Pricing Engine V3: VN Length × Thickness + Pierce Threshold
+  cutting_pricing_mode?: CuttingPricingMode;
+  default_cut_rate_per_m_mm?: number;                       // VND per (meter × mm thickness)
+  cut_rates_by_material_group?: Record<string, number>;     // Optional overrides per material group
+  free_pierces?: number;                                    // Free pierces per part before charging
+  default_pierce_cost?: number;                             // VND per pierce exceeding free_pierces (0 = use material.pierce_cost)
+  material_selection_mode?: MaterialSelectionMode;
+  default_material_group?: string;
+  default_material_grade?: string;
+  default_material_id?: string;
+  // Payment / VietQR settings (Package 1)
+  bank_bin?: string;
+  bank_name?: string;
+  bank_account_no?: string;
+  bank_account_name?: string;
+  default_deposit_percent?: number;
+  show_vietqr_in_pdf?: boolean;
+  // Backup tracking (Package 3)
+  last_backup_at?: string;
+  // Sheet Metal Unfolding & Smart Bending Pricing (Milestone 1)
+  bend_compensation_mode?: BendCompensationMode;
+  default_k_factor?: number;
+  shop_bend_deduction_rules?: ShopBendDeductionRule[];
+  bending_enabled_auto?: boolean;
+  bending_base_rate_per_stroke?: number;
+  bending_thickness_factor_per_mm?: number;
+  bending_long_span_threshold_mm?: number;
+  bending_long_span_multiplier?: number;
+  bending_heavy_part_threshold_kg?: number;
+  bending_heavy_part_multiplier?: number;
+  bending_min_charge_per_part_type?: number;
+  // Bending v2, Hole Anti-Double-Charge, Rounding & Fixed-Material CAD Filter
+  bending_pricing_mode?: BendingPricingMode;
+  bending_thickness_tiers?: BendingThicknessTier[];
+  bending_material_multipliers?: Record<string, number>;
+  bending_setup_fee_per_part?: number;
+  bending_min_charge_per_stroke?: number;
+  hole_fee_combination_mode?: HoleFeeCombinationMode;
+  quote_rounding_step?: number;
+  strict_fixed_material_cad_match?: boolean;
 }
 
 // =====================================================
@@ -244,6 +301,15 @@ export interface Quote {
   production_status?: string;
   production_started_at?: string;
   production_completed_at?: string;
+  // Mini-ERP v1 workshop operations & receivables fields (Migration v10)
+  shop_stage?: string | null;
+  delivery_due_date?: string | null;
+  paid_amount?: number;
+  payment_method?: string | null;
+  payment_note?: string | null;
+  payment_due_date?: string | null;
+  extra_cost?: number;
+  extra_cost_note?: string | null;
   deleted?: number;
   deleted_at?: string;
 }
@@ -265,6 +331,14 @@ export interface QuoteInput {
   reference?: string;
   data?: string;
   created_by?: string;
+  shop_stage?: string | null;
+  delivery_due_date?: string | null;
+  paid_amount?: number;
+  payment_method?: string | null;
+  payment_note?: string | null;
+  payment_due_date?: string | null;
+  extra_cost?: number;
+  extra_cost_note?: string | null;
 }
 
 // =====================================================
@@ -334,4 +408,32 @@ export interface QuoteData {
   };
   notes?: string;
   reference?: string;
+}
+
+// =====================================================
+// Material Remnants & Odd Stock (Phase 5)
+// =====================================================
+export interface MaterialRemnant {
+  id: string;
+  material_group: string;
+  material_grade: string;
+  material_thickness: number;
+  width: number;
+  height: number;
+  quantity: number;
+  label?: string;
+  is_remnant: number; // SQLite boolean (1 = remnant, 0 = odd stock)
+  created_at?: string;
+}
+
+export interface MaterialRemnantInput {
+  id?: string;
+  material_group: string;
+  material_grade: string;
+  material_thickness: number;
+  width: number;
+  height: number;
+  quantity?: number;
+  label?: string;
+  is_remnant?: boolean;
 }

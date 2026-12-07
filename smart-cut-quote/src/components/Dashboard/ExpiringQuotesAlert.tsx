@@ -21,6 +21,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import { formatCurrency } from '../../lib/formatCurrency';
 import { useI18n } from '../../i18n';
+import { useWebGuestMode } from '../../services/webGuestMode';
 import {
   getExpiringQuotes,
   getExpiredQuotes,
@@ -29,6 +30,7 @@ import {
 
 export default function ExpiringQuotesAlert() {
   const { t } = useI18n();
+  const guestRestricted = useWebGuestMode() !== 'none';
   const [expiring, setExpiring] = useState<ExpiringQuote[]>([]);
   const [expired, setExpired] = useState<ExpiringQuote[]>([]);
   const [expandExpiring, setExpandExpiring] = useState(false);
@@ -89,7 +91,7 @@ export default function ExpiringQuotesAlert() {
                 <ListItem key={q.id} sx={{ py: 0 }}>
                   <ListItemText
                     primary={`${q.quote_number} — ${q.client_name || 'N/A'}`}
-                    secondary={`${formatCurrency(q.total)} • Hết hạn: ${new Date(q.expiry_date).toLocaleDateString('vi-VN')}`}
+                    secondary={`${guestRestricted ? '•••' : formatCurrency(q.total)} • Hết hạn: ${new Date(q.expiry_date).toLocaleDateString('vi-VN')}`}
                     primaryTypographyProps={{ variant: 'body2' }}
                     secondaryTypographyProps={{ variant: 'caption' }}
                   />
@@ -132,7 +134,7 @@ export default function ExpiringQuotesAlert() {
                 <ListItem key={q.id} sx={{ py: 0 }}>
                   <ListItemText
                     primary={`${q.quote_number} — ${q.client_name || 'N/A'}`}
-                    secondary={`${formatCurrency(q.total)} • Hết hạn: ${new Date(q.expiry_date).toLocaleDateString('vi-VN')}`}
+                    secondary={`${guestRestricted ? '•••' : formatCurrency(q.total)} • Hết hạn: ${new Date(q.expiry_date).toLocaleDateString('vi-VN')}`}
                     primaryTypographyProps={{ variant: 'body2' }}
                     secondaryTypographyProps={{ variant: 'caption' }}
                   />

@@ -13,6 +13,8 @@ import {
 import type { QuoteStatusBreakdown } from '../../types/reporting';
 import { formatCurrency } from '../../lib/formatCurrency';
 import { useI18n } from '../../i18n';
+import { useWebGuestMode } from '../../services/webGuestMode';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 
 interface Props {
   data: QuoteStatusBreakdown[];
@@ -30,6 +32,8 @@ export default function QuoteStatusChart({ data }: Props) {
   const { t } = useI18n();
   const theme = useTheme();
   const rpt = t.reports;
+  const guestRestricted = useWebGuestMode() !== 'none';
+  const { isMobile } = useResponsiveLayout();
 
   if (data.length === 0) {
     return (
@@ -52,10 +56,12 @@ export default function QuoteStatusChart({ data }: Props) {
 
   return (
     <Card elevation={1}>
-      <CardContent>
-        <Typography variant="h6" gutterBottom>{rpt.quotesByStatus}</Typography>
+      <CardContent sx={{ p: isMobile ? 1.5 : 2 }}>
+        <Typography variant={isMobile ? 'subtitle1' : 'h6'} fontWeight={isMobile ? 700 : undefined} gutterBottom>
+          {rpt.quotesByStatus}
+        </Typography>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="center">
-          <Box sx={{ width: 280, height: 280 }}>
+          <Box sx={{ width: isMobile ? '100%' : 280, maxWidth: 280, height: isMobile ? 220 : 280 }}>
             <ResponsiveContainer>
               <PieChart>
                 <Pie
@@ -64,10 +70,10 @@ export default function QuoteStatusChart({ data }: Props) {
                   nameKey="name"
                   cx="50%"
                   cy="50%"
-                  innerRadius={60}
-                  outerRadius={110}
+                  innerRadius={isMobile ? 48 : 60}
+                  outerRadius={isMobile ? 82 : 110}
                   paddingAngle={2}
-                  label={({ name, percent }: any) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  label={isMobile ? undefined : ({ name, percent }: any) => `${name} ${(percent * 100).toFixed(0)}%`}
                   labelLine={false}
                 >
                   {chartData.map((entry, idx) => (
@@ -76,7 +82,7 @@ export default function QuoteStatusChart({ data }: Props) {
                 </Pie>
                 <Tooltip
                   formatter={(value: number, name: string, props: any) => [
-                    `${value} (${formatCurrency(props.payload.totalValue)})`,
+                    guestRestricted ? `${value} (•••)` : `${value} (${formatCurrency(props.payload.totalValue)})`,
                     name,
                   ]}
                   contentStyle={{
@@ -90,7 +96,7 @@ export default function QuoteStatusChart({ data }: Props) {
           </Box>
 
           {/* Summary list */}
-          <Stack spacing={1} sx={{ flex: 1, minWidth: 200 }}>
+          <Stack spacing={1} sx={{ flex: 1, width: isMobile ? '100%' : 'auto', minWidth: isMobile ? 0 : 200 }}>
             {chartData.map((d, i) => (
               <Stack key={i} direction="row" justifyContent="space-between" alignItems="center">
                 <Stack direction="row" spacing={1} alignItems="center">

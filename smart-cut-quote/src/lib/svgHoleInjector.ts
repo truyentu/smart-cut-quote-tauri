@@ -1,68 +1,105 @@
 /**
- * SVG Hole Injector
+ * SVG Hole Injector (Layered Z-Order for Part-in-Hole)
  *
- * Post-processes nesting SVG to overlay hole polygons onto placed items.
- * jagua-rs v0.6.4 silently drops holes for item shapes, so we need to
- * re-inject them using the original hole data + placement transforms.
- *
- * Strategy: For each placed item that has holes, compute the same transform
- * (rotation + translation) and append hole polygons as white-filled SVG paths
- * on top of the item's exterior polygon.
+ * Post-processes nesting SVG to overlay interior hole polygons onto placed items
+ * while preserving visibility of child items nested inside host cutouts:
+ * 1. Host holes (`nestedInHoleOf === undefined`) are injected BEFORE
+ *    `<g id="hole_children">` so white hole cutouts never occlude nested children.
+ * 2. Child holes (`nestedInHoleOf !== undefined`) are injected AFTER
+ *    `<g id="hole_children">` (before `</svg>`) so bolt holes inside nested
+ *    children still punch cleanly.
  */
 
 type PointTuple = [number, number];
 
-interface Placement {
+export interface HolePlacement {
   itemId: number;
   x: number;
   y: number;
   rotation: number; // degrees
+  reflected?: boolean;
+  extTransform?: boolean;
+  nestedInHoleOf?: number;
 }
 
 type HolesMap = Map<number, PointTuple[][]>;
 
 /**
- * Compute the centroid of a polygon (used to match jagua-rs centering)
+ * Compute exact area-weighted polygon centroid via Shoelace formula
+ * (matches jagua-rs `SPolygon::centroid()`, avoiding vertex-density bias).
  */
-function computeCentroid(points: PointTuple[]): { cx: number; cy: number } {
-  let cx = 0;
-  let cy = 0;
-  for (const [x, y] of points) {
-    cx += x;
-    cy += y;
+export function computePolygonAreaCentroid(points: PointTuple[]): { cx: number; cy: number } {
+  if (points.length === 0) {
+    return { cx: 0, cy: 0 };
   }
-  return { cx: cx / points.length, cy: cy / points.length };
+  const n =
+    points.length > 1 &&
+    points[0][0] === points[points.length - 1][0] &&
+    points[0][1] === points[points.length - 1][1]
+      ? points.length - 1
+      : points.length;
+
+  if (n < 3) {
+    let sx = 0;
+    let sy = 0;
+    for (let i = 0; i < n; i++) {
+      sx += points[i][0];
+      sy += points[i][1];
+    }
+    return { cx: sx / n, cy: sy / n };
+  }
+
+  let twiceArea = 0;
+  let cxAcc = 0;
+  let cyAcc = 0;
+
+  for (let i = 0; i < n; i++) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[(i + 1) % n];
+    const cross = x0 * y1 - x1 * y0;
+    twiceArea += cross;
+    cxAcc += (x0 + x1) * cross;
+    cyAcc += (y0 + y1) * cross;
+  }
+
+  if (Math.abs(twiceArea) < 1e-9) {
+    let sx = 0;
+    let sy = 0;
+    for (let i = 0; i < n; i++) {
+      sx += points[i][0];
+      sy += points[i][1];
+    }
+    return { cx: sx / n, cy: sy / n };
+  }
+
+  const factor = 1 / (3 * twiceArea);
+  return { cx: cxAcc * factor, cy: cyAcc * factor };
 }
 
 /**
- * Apply rotation (degrees) around origin, then translate
+ * Apply optional x-axis reflection, rotation (degrees) around origin, then translate
  */
-function transformPoint(
+export function transformPoint(
   px: number,
   py: number,
   rotationDeg: number,
   tx: number,
-  ty: number
+  ty: number,
+  reflected: boolean = false
 ): PointTuple {
+  const yRefl = reflected ? -py : py;
   const rad = (rotationDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  const rx = px * cos - py * sin;
-  const ry = px * sin + py * cos;
+  const rx = px * cos - yRefl * sin;
+  const ry = px * sin + yRefl * cos;
   return [rx + tx, ry + ty];
 }
 
-/**
- * Convert polygon points to SVG polygon points string
- */
 function pointsToSvgString(points: PointTuple[]): string {
   return points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(' ');
 }
 
-/**
- * Build centroid map from the exterior polygons of items in sparrow JSON.
- * jagua-rs centers each item (translates centroid to origin) before placement.
- */
 export function buildExteriorMap(
   sparrowJsonString: string
 ): Map<number, { centroid: { cx: number; cy: number } }> {
@@ -81,7 +118,7 @@ export function buildExteriorMap(
       }
 
       if (exterior && exterior.length > 0) {
-        map.set(item.id, { centroid: computeCentroid(exterior) });
+        map.set(item.id, { centroid: computePolygonAreaCentroid(exterior) });
       }
     }
   } catch (e) {
@@ -90,44 +127,44 @@ export function buildExteriorMap(
   return map;
 }
 
-/**
- * Inject hole polygons into nesting SVG string.
- *
- * For each placed item that has holes:
- * 1. Center hole points (subtract exterior centroid — matching jagua-rs centering)
- * 2. Apply placement rotation + translation
- * 3. Append as SVG polygon with white fill
- */
-export function injectHolesIntoSvg(
-  svgString: string,
+function renderHolePolygons(
   holesMap: HolesMap,
-  placements: Placement[],
+  placements: HolePlacement[],
   exteriorMap: Map<number, { centroid: { cx: number; cy: number } }>
-): string {
-  if (!holesMap || holesMap.size === 0) return svgString;
-
+): string[] {
   const holeElements: string[] = [];
 
   for (const placement of placements) {
     const holes = holesMap.get(placement.itemId);
     if (!holes || holes.length === 0) continue;
 
-    const extInfo = exteriorMap.get(placement.itemId);
-    if (!extInfo) continue;
-
-    const { cx, cy } = extInfo.centroid;
+    const useDirectExt = placement.extTransform === true;
+    const extInfo = useDirectExt ? null : exteriorMap.get(placement.itemId);
+    if (!useDirectExt && !extInfo) continue;
 
     for (const hole of holes) {
-      // Center hole points (matching jagua-rs centering transform)
-      const centeredPoints: PointTuple[] = hole.map(([x, y]) => [
-        x - cx,
-        y - cy,
-      ]);
-
-      // Apply placement transform (rotation + translation)
-      const transformedPoints: PointTuple[] = centeredPoints.map(([x, y]) =>
-        transformPoint(x, y, placement.rotation, placement.x, placement.y)
-      );
+      const transformedPoints: PointTuple[] = useDirectExt
+        ? hole.map(([x, y]) =>
+            transformPoint(
+              x,
+              y,
+              placement.rotation,
+              placement.x,
+              placement.y,
+              Boolean(placement.reflected)
+            )
+          )
+        : hole.map(([x, y]) => {
+            const { cx, cy } = extInfo!.centroid;
+            return transformPoint(
+              x - cx,
+              y - cy,
+              placement.rotation,
+              placement.x,
+              placement.y,
+              Boolean(placement.reflected)
+            );
+          });
 
       const pointsStr = pointsToSvgString(transformedPoints);
       holeElements.push(
@@ -136,15 +173,63 @@ export function injectHolesIntoSvg(
     }
   }
 
-  if (holeElements.length === 0) return svgString;
+  return holeElements;
+}
 
-  // Inject hole elements before closing </svg> tag
-  const holesGroup = `\n<!-- Holes overlay -->\n<g class="nesting-holes">\n  ${holeElements.join('\n  ')}\n</g>\n`;
+/**
+ * Inject hole polygons into nesting SVG string with proper Part-in-Hole z-ordering.
+ */
+export function injectHolesIntoSvg(
+  svgString: string,
+  holesMap: HolesMap,
+  placements: HolePlacement[],
+  exteriorMap: Map<number, { centroid: { cx: number; cy: number } }>
+): string {
+  if (!holesMap || holesMap.size === 0) return svgString;
 
-  const closingTagIndex = svgString.lastIndexOf('</svg>');
-  if (closingTagIndex === -1) return svgString;
+  const hostPlacements = placements.filter((p) => p.nestedInHoleOf === undefined);
+  const childPlacements = placements.filter((p) => p.nestedInHoleOf !== undefined);
 
-  return (
-    svgString.slice(0, closingTagIndex) + holesGroup + svgString.slice(closingTagIndex)
+  const hostHoleElems = renderHolePolygons(holesMap, hostPlacements, exteriorMap);
+  const childHoleElems = renderHolePolygons(holesMap, childPlacements, exteriorMap);
+
+  let updated = svgString;
+
+  if (hostHoleElems.length > 0) {
+    const hostGroup = `\n<!-- Holes overlay -->\n<g class="nesting-holes">\n  ${hostHoleElems.join('\n  ')}\n</g>\n`;
+    const holeChildrenIdx = updated.indexOf('<g id="hole_children">');
+    const commonLineIdx = updated.indexOf('<g id="common_line_cuts"');
+    const insertIdx =
+      holeChildrenIdx !== -1
+        ? holeChildrenIdx
+        : commonLineIdx !== -1
+        ? commonLineIdx
+        : updated.lastIndexOf('</svg>');
+    if (insertIdx !== -1) {
+      updated = updated.slice(0, insertIdx) + hostGroup + updated.slice(insertIdx);
+    }
+  }
+
+  if (childHoleElems.length > 0) {
+    const childGroup = `\n<!-- Nested child holes overlay -->\n<g class="nesting-child-holes">\n  ${childHoleElems.join('\n  ')}\n</g>\n`;
+    const commonLineIdx = updated.indexOf('<g id="common_line_cuts"');
+    const closingIdx = commonLineIdx !== -1 ? commonLineIdx : updated.lastIndexOf('</svg>');
+    if (closingIdx !== -1) {
+      updated = updated.slice(0, closingIdx) + childGroup + updated.slice(closingIdx);
+    }
+  }
+
+  return updated;
+}
+
+/**
+ * Remove Sparrow/jagua-rs raw gross-density debug text (`h: ... | w: ... | d: ...% |`)
+ * rendered at the top of nesting SVGs so operators only see the authoritative net utilization KPI.
+ */
+export function stripSparrowDebugText(svgString: string): string {
+  if (!svgString) return svgString;
+  return svgString.replace(
+    /<text\b[^>]*>[^<]*\bh:\s*[\d.]+\s*\|\s*w:\s*[\d.]+\s*\|\s*d:\s*[\d.]+%[^<]*<\/text>/gi,
+    ''
   );
 }

@@ -10,9 +10,11 @@ import {
   ToggleButton,
   TextField,
   Stack,
+  Chip,
 } from '@mui/material';
 import type { DateRange, ReportPeriod } from '../../types/reporting';
 import { useI18n } from '../../i18n';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 
 interface Props {
   value: DateRange;
@@ -21,6 +23,7 @@ interface Props {
 
 export default function DateRangeFilter({ value, onChange }: Props) {
   const { t } = useI18n();
+  const { isMobile } = useResponsiveLayout();
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
 
@@ -47,6 +50,58 @@ export default function DateRangeFilter({ value, onChange }: Props) {
   }, [customFrom, onChange]);
 
   const rpt = t.reports;
+
+  if (isMobile) {
+    const mobileOptions: { id: ReportPeriod; label: string }[] = [
+      { id: 'this_week', label: rpt.thisWeek },
+      { id: 'this_month', label: rpt.thisMonth },
+      { id: 'last_month', label: rpt.lastMonth },
+      { id: 'this_quarter', label: rpt.thisQuarter },
+      { id: 'this_year', label: rpt.thisYear },
+      { id: 'custom', label: rpt.custom },
+    ];
+    return (
+      <Stack spacing={1.25}>
+        <Box
+          data-testid="reports-date-chips-mobile"
+          sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 0.5, maxWidth: '100%' }}
+        >
+          {mobileOptions.map((opt) => (
+            <Chip
+              key={opt.id}
+              label={opt.label}
+              color={value.label === opt.id ? 'primary' : 'default'}
+              variant={value.label === opt.id ? 'filled' : 'outlined'}
+              onClick={() => onChange(buildDateRange(opt.id))}
+              sx={{ flexShrink: 0, minHeight: 36, fontWeight: value.label === opt.id ? 700 : 500 }}
+            />
+          ))}
+        </Box>
+        {value.label === 'custom' && (
+          <Stack direction="row" spacing={1} alignItems="center">
+            <TextField
+              type="date"
+              size="small"
+              value={customFrom}
+              onChange={handleCustomFrom}
+              slotProps={{ inputLabel: { shrink: true } }}
+              label={rpt.from}
+              fullWidth
+            />
+            <TextField
+              type="date"
+              size="small"
+              value={customTo}
+              onChange={handleCustomTo}
+              slotProps={{ inputLabel: { shrink: true } }}
+              label={rpt.to}
+              fullWidth
+            />
+          </Stack>
+        )}
+      </Stack>
+    );
+  }
 
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems="center">

@@ -1,17 +1,19 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App";
-import { initDatabase } from '@smart-cut/core/database/connection';
-import { initFileService } from '@smart-cut/core/platform';
-import { tauriDatabase } from './platform/TauriDatabase';
-import { tauriFileService } from './platform/TauriFileService';
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+import { bootstrapPlatform } from './platform';
+import { enforceOfficialWebRuntime } from './platform/web/domainGuard';
 
-// Initialize platform adapters BEFORE React renders
-initDatabase(tauriDatabase);
-initFileService(tauriFileService);
+async function start() {
+  if (!enforceOfficialWebRuntime()) {
+    return;
+  }
+  await bootstrapPlatform();
+  ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+}
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+void start();

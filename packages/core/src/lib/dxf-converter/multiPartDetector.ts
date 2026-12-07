@@ -47,6 +47,7 @@ const DEFAULT_CONFIG: MultiPartDetectionConfig = {
   partSeparationGap: 0.1,
   curveSegments: 32,
   rejectIfHasOpenContours: true,
+  mergeAdjacentParts: false,
 };
 
 /**
@@ -166,9 +167,11 @@ export class MultiPartDetector {
         clusterParts = extractPartsFromHierarchy(hierarchy);
       }
 
-      // Merge adjacent parts within this cluster
-      // (e.g., 2 touching sub-rectangles forming 1 panel)
-      clusterParts = this.mergeAdjacentParts(clusterParts);
+      // Only merge touching parts when explicitly enabled (disabled by default so parts placed
+      // < 1mm apart in a customer DWG layout are NOT collapsed into a bounding box rectangle!)
+      if (this.config.mergeAdjacentParts) {
+        clusterParts = this.mergeAdjacentParts(clusterParts);
+      }
 
       // Merge nested parts (depth=2 "islands") back into the containing part
       // In CNC cutting context, islands inside holes are still part of the same panel
@@ -614,7 +617,7 @@ export class MultiPartDetector {
 
       if (anyEntity.type === 'TEXT') {
         textEntities.push({
-          id: anyEntity.handle || `text-${textEntities.length}`,
+          id: anyEntity.handle ? `handle-${anyEntity.handle}` : `text-${textEntities.length}`,
           type: 'TEXT',
           content: this.normalizeText(anyEntity.text || ''),
           rawContent: anyEntity.text || '',
@@ -627,12 +630,14 @@ export class MultiPartDetector {
           layer: anyEntity.layer || '0',
           hAlign: this.getHAlign(anyEntity.halign),
           vAlign: this.getVAlign(anyEntity.valign),
+          style: anyEntity.style || undefined,
+          inPaperSpace: anyEntity.inPaperSpace === true,
         });
       }
 
       if (anyEntity.type === 'MTEXT') {
         textEntities.push({
-          id: anyEntity.handle || `mtext-${textEntities.length}`,
+          id: anyEntity.handle ? `handle-${anyEntity.handle}` : `mtext-${textEntities.length}`,
           type: 'MTEXT',
           content: this.normalizeMText(anyEntity.text || ''),
           rawContent: anyEntity.text || '',
@@ -645,6 +650,8 @@ export class MultiPartDetector {
           layer: anyEntity.layer || '0',
           hAlign: 'left',
           vAlign: 'top',
+          style: anyEntity.style || undefined,
+          inPaperSpace: anyEntity.inPaperSpace === true,
         });
       }
     }
@@ -912,8 +919,8 @@ export class MultiPartDetector {
       }
     }
 
-    // Check if A and B are adjacent (share an edge)
-    if (this.contoursShareEdge(a, b)) {
+    // Check if A and B are adjacent (share an edge) — only when mergeAdjacentParts is enabled
+    if (this.config.mergeAdjacentParts && this.contoursShareEdge(a, b)) {
       return true;
     }
 

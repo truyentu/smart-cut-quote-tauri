@@ -1,4 +1,11 @@
 export * from './types';
+export * from './services/bendCompensationService';
+export * from './services/bendingPricingService';
+export * from './services/vnWorkshopPresets';
+export * from './services/vnCadFontDecoder';
+export * from './services/cadTextAnnotationParser';
+export * from './services/dxfGeometryDeduplicator';
+export * from './services/miniErpHelpers';
 
 // DXF Converter - re-export all except names that conflict with ./types (DxfEntity, DxfEntityType)
 // Consumers should import those directly from '@smart-cut/core/lib/dxf-converter' if needed.
@@ -29,6 +36,9 @@ export {
   LineClassifier,
   AdvancedLineClassifier,
   classifyAndFilterLines,
+  classifyDxfEntities,
+  classifyExplicitSheetMetalLayer,
+  isNonCuttingSheetMetalLayer,
   isLineEntity,
   getInternalLines,
   getContourEntities,

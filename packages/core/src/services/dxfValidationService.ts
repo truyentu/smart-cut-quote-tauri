@@ -6,7 +6,10 @@
  */
 
 import type { DxfEntity, ValidationIssue } from '../types/dxfHealing';
-import { isAnnotationLineType } from '../lib/dxf-converter/lineClassifier';
+import {
+  isAnnotationLineType,
+  isNonCuttingSheetMetalLayer,
+} from '../lib/dxf-converter/lineClassifier';
 
 /**
  * Bounding box interface for calculating adaptive tolerance
@@ -131,8 +134,11 @@ function checkOpenContours(entities: DxfEntity[], modelBbox: BoundingBox): Valid
       continue;
     }
 
-    // Skip annotation/internal lines (CENTER, HIDDEN, etc.) — they are intentionally open
-    if (isAnnotationLineType(entity.metadata?.lineType)) {
+    // Skip annotation/internal/bend/mark lines (CENTER, HIDDEN, BEND_UP, etc.) — they are intentionally open
+    if (
+      isAnnotationLineType(entity.metadata?.lineType) ||
+      isNonCuttingSheetMetalLayer(entity.layer)
+    ) {
       continue;
     }
 
@@ -515,8 +521,13 @@ function checkContourConnectivity(entities: DxfEntity[], modelBbox: BoundingBox)
     if (e.metadata.closed) return false;
     // Skip degenerate entities (zero-length lines, point-like entities)
     if (e.metadata.length < 0.01) return false;
-    // Skip annotation lines
-    if (isAnnotationLineType(e.metadata?.lineType)) return false;
+    // Skip annotation and sheet-metal bend/mark lines
+    if (
+      isAnnotationLineType(e.metadata?.lineType) ||
+      isNonCuttingSheetMetalLayer(e.layer)
+    ) {
+      return false;
+    }
     return true;
   });
 

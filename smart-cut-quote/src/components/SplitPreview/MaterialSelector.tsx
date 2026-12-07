@@ -1,21 +1,32 @@
 /**
  * Material Selector Component
  *
- * 3-level dropdown selector for materials:
- * Group (Steel, Aluminum, etc.) → Grade (SS304, AL6061, etc.) → Thickness (1mm, 2mm, etc.)
+ * Smart hierarchical dropdown selector for materials:
+ * Group (Steel, Aluminum, etc.) -> Grade (SS304, AL6061, etc.) -> Thickness (1mm, 2mm, etc.)
+ * Supports Package A Quick Material Selection modes (`auto_collapse`, `fixed_default`, `full`).
  */
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Box,
+  Button,
+  Chip,
   FormControl,
   InputLabel,
   Select,
   MenuItem,
   SelectChangeEvent,
 } from '@mui/material';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import type { SplitPreviewMaterial } from '../../lib/dxf-converter/types';
 import { translateMaterialName, useI18n } from '../../i18n';
+import {
+  DEFAULT_MATERIAL_SELECTION_PREFS,
+  resolveMaterialSelectionView,
+  resolveSelectionAfterGradeChange,
+  resolveSelectionAfterGroupChange,
+  type MaterialSelectionPrefs,
+} from '../../utils/materialSelectionMode';
 
 interface SelectedMaterial {
   group: string;
@@ -35,6 +46,9 @@ interface MaterialSelectorProps {
 
   /** Component size */
   size?: 'small' | 'medium';
+
+  /** Workshop quick-selection mode preferences */
+  selectionPrefs?: MaterialSelectionPrefs;
 }
 
 export default function MaterialSelector({
@@ -42,141 +56,153 @@ export default function MaterialSelector({
   selected,
   onChange,
   size = 'small',
+  selectionPrefs = DEFAULT_MATERIAL_SELECTION_PREFS,
 }: MaterialSelectorProps) {
   const { t, language } = useI18n();
-  // Build hierarchical data: group → grades → thicknesses
-  const hierarchy = useMemo(() => {
-    const map = new Map<string, Map<string, number[]>>();
+  const [overrideExpanded, setOverrideExpanded] = useState(false);
 
-    for (const mat of materials) {
-      if (!map.has(mat.group)) {
-        map.set(mat.group, new Map());
-      }
-      const gradeMap = map.get(mat.group)!;
-
-      if (!gradeMap.has(mat.grade)) {
-        gradeMap.set(mat.grade, []);
-      }
-      const thicknesses = gradeMap.get(mat.grade)!;
-      if (!thicknesses.includes(mat.thickness)) {
-        thicknesses.push(mat.thickness);
-      }
+  // Reset override expansion if mode changes away from fixed_default
+  useEffect(() => {
+    if (selectionPrefs.mode !== 'fixed_default') {
+      setOverrideExpanded(false);
     }
+  }, [selectionPrefs.mode]);
 
-    // Sort thicknesses
-    for (const gradeMap of map.values()) {
-      for (const thicknesses of gradeMap.values()) {
-        thicknesses.sort((a, b) => a - b);
-      }
-    }
+  const view = useMemo(
+    () => resolveMaterialSelectionView(materials, selected, selectionPrefs, overrideExpanded),
+    [materials, selected, selectionPrefs, overrideExpanded]
+  );
 
-    return map;
-  }, [materials]);
-
-  // Get available groups
-  const groups = useMemo(() => Array.from(hierarchy.keys()).sort(), [hierarchy]);
-
-  // Get available grades for selected group
-  const grades = useMemo(() => {
-    if (!selected?.group) return [];
-    const gradeMap = hierarchy.get(selected.group);
-    return gradeMap ? Array.from(gradeMap.keys()).sort() : [];
-  }, [hierarchy, selected?.group]);
-
-  // Get available thicknesses for selected grade
-  const thicknesses = useMemo(() => {
-    if (!selected?.group || !selected?.grade) return [];
-    const gradeMap = hierarchy.get(selected.group);
-    if (!gradeMap) return [];
-    return gradeMap.get(selected.grade) || [];
-  }, [hierarchy, selected?.group, selected?.grade]);
+  // Keep parent state synced if effective group/grade was auto-resolved
+  const effectiveGroup = view.effectiveGroup;
+  const effectiveGrade = view.effectiveGrade;
+  const effectiveThickness = view.effectiveThickness;
 
   // Handlers
   const handleGroupChange = (event: SelectChangeEvent<string>) => {
-    const group = event.target.value;
-    if (!group) {
-      onChange(undefined);
-    } else {
-      onChange({ group, grade: '', thickness: 0 });
-    }
+    const nextGroup = event.target.value;
+    onChange(resolveSelectionAfterGroupChange(materials, nextGroup));
   };
 
   const handleGradeChange = (event: SelectChangeEvent<string>) => {
-    const grade = event.target.value;
-    if (!selected?.group || !grade) return;
-    onChange({ group: selected.group, grade, thickness: 0 });
+    const nextGrade = event.target.value;
+    if (!effectiveGroup) return;
+    onChange(resolveSelectionAfterGradeChange(materials, effectiveGroup, nextGrade));
   };
 
   const handleThicknessChange = (event: SelectChangeEvent<string>) => {
     const thickness = Number(event.target.value);
-    if (!selected?.group || !selected?.grade) return;
-    onChange({ group: selected.group, grade: selected.grade, thickness });
+    if (!effectiveGroup || !effectiveGrade) return;
+    onChange({
+      group: effectiveGroup,
+      grade: effectiveGrade,
+      thickness: Number.isFinite(thickness) ? thickness : 0,
+    });
   };
 
+  const collapsedLabelParts: string[] = [];
+  if (view.collapsedPrefix.group) {
+    collapsedLabelParts.push(translateMaterialName(view.collapsedPrefix.group, language));
+  }
+  if (view.collapsedPrefix.grade) {
+    collapsedLabelParts.push(view.collapsedPrefix.grade);
+  }
+
   return (
-    <Box className="material-selector" sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+    <Box
+      className="material-selector"
+      sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}
+    >
+      {/* Compact badge showing collapsed Group/Grade when hidden */}
+      {collapsedLabelParts.length > 0 && (
+        <Chip
+          label={collapsedLabelParts.join(' · ')}
+          size="small"
+          color="primary"
+          variant="outlined"
+          sx={{ fontWeight: 500, height: 32 }}
+        />
+      )}
+
       {/* Group */}
-      <FormControl size={size} sx={{ minWidth: 140 }}>
-        <InputLabel id="material-group-label">{t.splitPreview.materialLabel}</InputLabel>
-        <Select
-          labelId="material-group-label"
-          id="material-group-select"
-          value={selected?.group || ''}
-          label={t.splitPreview.materialLabel}
-          onChange={handleGroupChange}
-        >
-          <MenuItem value="">
-            <em>{t.splitPreview.selectPlaceholder}</em>
-          </MenuItem>
-          {groups.map((group) => (
-            <MenuItem key={group} value={group}>
-              {translateMaterialName(group, language)}
+      {view.showGroup && (
+        <FormControl size={size} sx={{ minWidth: 140 }}>
+          <InputLabel id="material-group-label">{t.splitPreview.materialLabel}</InputLabel>
+          <Select
+            labelId="material-group-label"
+            id="material-group-select"
+            value={effectiveGroup}
+            label={t.splitPreview.materialLabel}
+            onChange={handleGroupChange}
+          >
+            <MenuItem value="">
+              <em>{t.splitPreview.selectPlaceholder}</em>
             </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+            {view.groups.map((group) => (
+              <MenuItem key={group} value={group}>
+                {translateMaterialName(group, language)}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      )}
 
       {/* Grade */}
-      <FormControl size={size} sx={{ minWidth: 120 }} disabled={!selected?.group}>
-        <InputLabel id="material-grade-label">{t.splitPreview.gradeLabel}</InputLabel>
-        <Select
-          labelId="material-grade-label"
-          id="material-grade-select"
-          value={selected?.grade || ''}
-          label={t.splitPreview.gradeLabel}
-          onChange={handleGradeChange}
-        >
-          <MenuItem value="">
-            <em>{t.splitPreview.selectPlaceholder}</em>
-          </MenuItem>
-          {grades.map((grade) => (
-            <MenuItem key={grade} value={grade}>
-              {grade}
+      {view.showGrade && (
+        <FormControl size={size} sx={{ minWidth: 120 }} disabled={!effectiveGroup}>
+          <InputLabel id="material-grade-label">{t.splitPreview.gradeLabel}</InputLabel>
+          <Select
+            labelId="material-grade-label"
+            id="material-grade-select"
+            value={effectiveGrade}
+            label={t.splitPreview.gradeLabel}
+            onChange={handleGradeChange}
+          >
+            <MenuItem value="">
+              <em>{t.splitPreview.selectPlaceholder}</em>
             </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+            {view.grades.map((grade) => (
+              <MenuItem key={grade} value={grade}>
+                {grade}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      )}
 
       {/* Thickness */}
-      <FormControl size={size} sx={{ minWidth: 100 }} disabled={!selected?.grade}>
+      <FormControl size={size} sx={{ minWidth: 110 }} disabled={!effectiveGroup || !effectiveGrade}>
         <InputLabel id="material-thickness-label">{t.splitPreview.thicknessLabel}</InputLabel>
         <Select
           labelId="material-thickness-label"
           id="material-thickness-select"
-          value={selected?.thickness ? String(selected.thickness) : ''}
+          value={effectiveThickness ? String(effectiveThickness) : ''}
           label={t.splitPreview.thicknessLabel}
           onChange={handleThicknessChange}
         >
           <MenuItem value="">
             <em>{t.splitPreview.selectPlaceholder}</em>
           </MenuItem>
-          {thicknesses.map((th) => (
+          {view.thicknesses.map((th) => (
             <MenuItem key={th} value={String(th)}>
               {th} mm
             </MenuItem>
           ))}
         </Select>
       </FormControl>
+
+      {/* Override toggle when locked by fixed_default */}
+      {view.canOverrideFixed && !overrideExpanded && (
+        <Button
+          size="small"
+          variant="text"
+          startIcon={<SwapHorizIcon fontSize="small" />}
+          onClick={() => setOverrideExpanded(true)}
+          sx={{ minWidth: 'auto', px: 0.75, fontSize: 12 }}
+        >
+          {t.splitPreview.changeMaterialType}
+        </Button>
+      )}
     </Box>
   );
 }

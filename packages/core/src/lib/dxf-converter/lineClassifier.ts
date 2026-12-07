@@ -60,6 +60,53 @@ const ANNOTATION_LINE_TYPES = [
   'DASHEDX2',
 ];
 
+const EXPLICIT_HEM_LAYER_RE = /^(HEM|HEM_UP|HEM_DOWN|IV_HEM|IV_HEM_UP|IV_HEM_DOWN)$/i;
+
+/**
+ * Classify explicit sheet-metal / CAD semantic layer names before linetype heuristics.
+ */
+export function classifyExplicitSheetMetalLayer(layerName?: string): LineType | null {
+  if (!layerName) return null;
+  const upper = layerName.trim().toUpperCase();
+  if (!upper) return null;
+
+  if (
+    upper === 'BEND_NOTE' ||
+    upper === 'COUNTERSINK_MARK' ||
+    upper === 'FORMING_MARK' ||
+    upper.includes('COUNTERSINK_MARK') ||
+    upper.includes('FORMING_MARK') ||
+    upper.includes('CENTER') ||
+    upper.includes('CONSTRUCTION')
+  ) {
+    return 'centerline';
+  }
+
+  if (upper.includes('BEND') || EXPLICIT_HEM_LAYER_RE.test(upper)) {
+    return 'bend';
+  }
+
+  return null;
+}
+
+/**
+ * Returns true if the layer is an explicit non-cutting sheet-metal bend or mark layer
+ * (e.g. BEND_UP, BEND_DOWN, IV_BEND, BEND_NOTE, COUNTERSINK_MARK, FORMING_MARK).
+ */
+export function isNonCuttingSheetMetalLayer(layerName?: string): boolean {
+  if (!layerName) return false;
+  const upper = layerName.trim().toUpperCase();
+  if (!upper) return false;
+  return (
+    upper.includes('BEND') ||
+    EXPLICIT_HEM_LAYER_RE.test(upper) ||
+    upper === 'COUNTERSINK_MARK' ||
+    upper === 'FORMING_MARK' ||
+    upper.includes('COUNTERSINK_MARK') ||
+    upper.includes('FORMING_MARK')
+  );
+}
+
 // ============================================================================
 // MAIN CLASSIFIER CLASS
 // ============================================================================
@@ -104,6 +151,21 @@ export class LineClassifier {
     const classifiedEntities: ClassifiedEntity[] = entities.map(
       (entity, index) => {
         const entityId = this.getEntityId(entity, index);
+        const isPartOfContour = contourEntityIds.has(entityId);
+
+        // Check 0: Explicit sheet-metal / CAD layer semantics (highest priority — before DASHDOT check)
+        const explicitLayerType = classifyExplicitSheetMetalLayer(entity.layer);
+        if (explicitLayerType && !isPartOfContour) {
+          return {
+            id: entityId,
+            entity,
+            lineType: explicitLayerType,
+            confidence: 0.98,
+            source: 'layer' as const,
+            isPartOfContour: false,
+            visible: true,
+          };
+        }
 
         // Check 1: Is this an annotation line type?
         if (entity.lineType) {
@@ -122,8 +184,6 @@ export class LineClassifier {
         }
 
         // Check 2: Is this part of a closed contour?
-        const isPartOfContour = contourEntityIds.has(entityId);
-
         if (isPartOfContour) {
           return {
             id: entityId,
@@ -287,9 +347,20 @@ export function isAnnotationLineType(lineType: string | undefined): boolean {
 // ============================================================================
 
 import {
+  arcToPoints,
   calculateSignedArea,
   calculateBoundingBox,
+  circleToPoints,
+  splineToPoints,
 } from './geometryUtils';
+import { buildContours } from './contourBuilder';
+import type {
+  DxfArcEntity,
+  DxfCircleEntity,
+  DxfLineEntity,
+  DxfPolylineEntity,
+  DxfSplineEntity,
+} from './types';
 
 /**
  * Advanced Line Classifier with geometric analysis
@@ -329,6 +400,20 @@ export class AdvancedLineClassifier extends LineClassifier {
       (entity, index) => {
         const entityId = this.getEntityIdPublic(entity, index);
         const isPartOfContour = contourEntityIds.has(entityId);
+
+        // Check 0: Explicit sheet-metal / CAD layer semantics (highest priority — before DASHDOT check)
+        const explicitLayerType = classifyExplicitSheetMetalLayer(entity.layer);
+        if (explicitLayerType && !isPartOfContour) {
+          return {
+            id: entityId,
+            entity,
+            lineType: explicitLayerType,
+            confidence: 0.98,
+            source: 'layer' as const,
+            isPartOfContour: false,
+            visible: true,
+          };
+        }
 
         // Check 1: Annotation linetype (high priority)
         if (entity.lineType) {
@@ -671,6 +756,61 @@ export class AdvancedLineClassifier extends LineClassifier {
 
     return Math.sqrt((px - projX) ** 2 + (py - projY) ** 2);
   }
+}
+
+function discretizeContourForClassification(contour: Contour): PointTuple[] {
+  const pts: PointTuple[] = [];
+  for (const e of contour.entities) {
+    if (e.type === 'LINE') {
+      const line = e as DxfLineEntity;
+      if (line.vertices?.length >= 2) {
+        pts.push([line.vertices[0].x, line.vertices[0].y], [line.vertices[1].x, line.vertices[1].y]);
+      }
+    } else if (e.type === 'CIRCLE') {
+      pts.push(...circleToPoints(e as DxfCircleEntity, 24));
+    } else if (e.type === 'ARC') {
+      pts.push(...arcToPoints(e as DxfArcEntity, 16));
+    } else if (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') {
+      const poly = e as DxfPolylineEntity;
+      for (const v of poly.vertices || []) {
+        pts.push([v.x, v.y]);
+      }
+    } else if (e.type === 'SPLINE') {
+      pts.push(...splineToPoints(e as DxfSplineEntity, 32));
+    }
+  }
+  return pts;
+}
+
+/**
+ * Convenience helper to classify raw DXF entities directly (building contours & polygons when omitted).
+ */
+export function classifyDxfEntities(
+  entities: DxfEntity[],
+  contours?: Contour[],
+  polygons?: PointTuple[][],
+  options?: Partial<LineClassificationOptions>
+): ClassificationResult {
+  const resolvedContours =
+    contours ??
+    buildContours(
+      entities.filter(
+        (e) =>
+          !isNonCuttingSheetMetalLayer(e.layer) &&
+          !isAnnotationLineType(e.lineType)
+      ),
+      { tolerance: 0.5, autoClose: true }
+    );
+
+  const resolvedPolygons =
+    polygons ??
+    resolvedContours
+      .filter((c) => c.closed)
+      .map((c) => discretizeContourForClassification(c))
+      .filter((p) => p.length >= 3);
+
+  const classifier = new AdvancedLineClassifier(options);
+  return classifier.classifyAdvanced(entities, resolvedContours, resolvedPolygons);
 }
 
 // ============================================================================

@@ -8,20 +8,38 @@
 import { getFileService } from '../platform';
 import {
   parseDxf,
-  extractEntities,
   filterEntitiesByType,
+  filterOutAnnotationLayers,
   filterOutAnnotationLineTypes,
   getStartPoint,
   getEndPoint,
   isClosedEntity,
 } from '../lib/dxf-converter/dxfParser';
 import { buildContours } from '../lib/dxf-converter/contourBuilder';
+import {
+  classifyExplicitSheetMetalLayer,
+  isNonCuttingSheetMetalLayer,
+} from '../lib/dxf-converter/lineClassifier';
 import { detectMultipleParts } from '../lib/dxf-converter/multiPartDetector';
 import {
+  preprocessParsedDxf,
+  serializeNormalizedDxf,
+} from '../lib/dxf-converter/dxfPreprocessor';
+import { filterDrawingFramesAndTables } from '../lib/dxf-converter/frameAndNoiseFilter';
+import {
   arcToPoints,
+  calculateSignedArea,
   circleToPoints,
+  ellipseToPoints,
+  pointInPolygon,
+  polylineToPoints,
   splineToPoints,
 } from '../lib/dxf-converter/geometryUtils';
+import {
+  groupCollinearBendSegments,
+  type Raw2DBendSegment,
+} from './bendingPricingService';
+import { decodeCadText } from './vnCadFontDecoder';
 import type {
   Contour,
   PointTuple,
@@ -30,13 +48,19 @@ import type {
   DxfLineEntity,
   DxfCircleEntity,
   DxfArcEntity,
+  DxfEllipseEntity,
   DxfPolylineEntity,
   DxfSplineEntity,
+  DxfTextEntity,
+  CadBomTable,
+  CadLeaderCallout,
+  DxfUnitInfo,
+  ExcludedNoiseItem,
   BoundingBox,
   InternalLine,
   OriginalDxfData,
 } from '../lib/dxf-converter/types';
-import type { DxfFile } from '../types/quote';
+import type { DxfFile, SheetMetalPartMeta } from '../types/quote';
 
 // ============================================================================
 // Duplicate Entity Detection & Removal
@@ -212,8 +236,21 @@ function getEntityBoundingBox(entity: DxfEntity): { width: number; height: numbe
     case 'POLYLINE': {
       const poly = entity as DxfPolylineEntity;
       if (!poly.vertices || poly.vertices.length === 0) return { width: 0, height: 0 };
-      const xs = poly.vertices.map(v => v.x);
-      const ys = poly.vertices.map(v => v.y);
+      const pts = polylineToPoints(poly, 16);
+      if (pts.length === 0) return { width: 0, height: 0 };
+      const xs = pts.map(v => v[0]);
+      const ys = pts.map(v => v[1]);
+      return {
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      };
+    }
+    case 'ELLIPSE': {
+      const ellipse = entity as DxfEllipseEntity;
+      const pts = ellipseToPoints(ellipse, 32);
+      if (pts.length === 0) return { width: 0, height: 0 };
+      const xs = pts.map(v => v[0]);
+      const ys = pts.map(v => v[1]);
       return {
         width: Math.max(...xs) - Math.min(...xs),
         height: Math.max(...ys) - Math.min(...ys),
@@ -354,6 +391,8 @@ export interface SplitPartResult {
   holePolygons: PointTuple[][];
   /** Internal lines (bend lines, centerlines, etc.) */
   internalLines: InternalLine[];
+  /** Auto-extracted 2D sheet metal bend metadata (when BEND layers exist) */
+  sheetMetalMeta?: SheetMetalPartMeta;
 }
 
 /**
@@ -372,231 +411,297 @@ export interface DxfAnalysisResult {
   originalFilePath: string;
   /** Original file name */
   originalFileName: string;
-  /** Original DXF data for split preview (entities, text, etc.) */
+  /** Original DXF data for split preview (entities, text, leaders, excluded frames) */
   originalDxfData?: OriginalDxfData;
   /** Whether file has open contours (cannot be processed) */
   hasOpenContours?: boolean;
+  /** Detected DXF $INSUNITS info (for non-mm conversion confirmation) */
+  unitInfo?: DxfUnitInfo;
+  /** Excluded drawing frames / BOM tables separated before clustering */
+  excludedNoiseItems?: ExcludedNoiseItem[];
+  /** Extracted BOM tables from ACAD_TABLE entities */
+  bomTables?: CadBomTable[];
+  /** Extracted leader/MLeader callouts */
+  leaderCallouts?: CadLeaderCallout[];
+  /** Map of UPPERCASE DXF text style name -> font filename */
+  styleFontMap?: Record<string, string>;
+  /** Fallback text entities extracted from Paper Space (used only if ModelSpace has none) */
+  paperSpaceTexts?: DxfTextEntity[];
+  /** True when INSERT/MINSERT were exploded, PaperSpace removed, or unit scaling applied */
+  wasTransformed?: boolean;
+  /** Serialized normalized mm DXF when `wasTransformed` is true */
+  normalizedDxfContent?: string;
+}
+
+export interface AnalyzeDxfOptions {
+  /** Convert explicit non-mm $INSUNITS (inch/feet/cm/m) to mm automatically (default: true) */
+  applyUnitScale?: boolean;
+  /** Explicit scale override (e.g. 1 to keep raw coordinates despite $INSUNITS=1) */
+  explicitScaleOverride?: number;
+  /** Disable drawing-frame / BOM filtering when user wants raw contours (default: false) */
+  disableFrameFilter?: boolean;
+}
+
+function partitionNonCuttingSheetMetalEntities(entities: DxfEntity[]): {
+  bendLayerEntities: DxfEntity[];
+  nonCuttingMarkEntities: DxfEntity[];
+  cuttingCandidateEntities: DxfEntity[];
+} {
+  const bendLayerEntities: DxfEntity[] = [];
+  const nonCuttingMarkEntities: DxfEntity[] = [];
+  const cuttingCandidateEntities: DxfEntity[] = [];
+
+  for (const entity of entities) {
+    const explicitType = classifyExplicitSheetMetalLayer(entity.layer);
+    if (explicitType === 'bend') {
+      bendLayerEntities.push(entity);
+    } else if (isNonCuttingSheetMetalLayer(entity.layer)) {
+      nonCuttingMarkEntities.push(entity);
+    } else {
+      cuttingCandidateEntities.push(entity);
+    }
+  }
+
+  return { bendLayerEntities, nonCuttingMarkEntities, cuttingCandidateEntities };
+}
+
+function extractRaw2DBendSegments(bendEntities: DxfEntity[]): Raw2DBendSegment[] {
+  const { entities: deduped } = removeDuplicateEntities(bendEntities, 0.01);
+  const segments: Raw2DBendSegment[] = [];
+
+  for (const entity of deduped) {
+    if (entity.type === 'LINE') {
+      const line = entity as DxfLineEntity;
+      if (line.vertices && line.vertices.length >= 2) {
+        segments.push({
+          start: [line.vertices[0].x, line.vertices[0].y],
+          end: [line.vertices[1].x, line.vertices[1].y],
+          layer: entity.layer,
+        });
+      }
+    } else if ((entity.type === 'LWPOLYLINE' || entity.type === 'POLYLINE') && !isClosedEntity(entity)) {
+      const poly = entity as DxfPolylineEntity;
+      if (poly.vertices && poly.vertices.length >= 2) {
+        for (let i = 0; i < poly.vertices.length - 1; i++) {
+          segments.push({
+            start: [poly.vertices[i].x, poly.vertices[i].y],
+            end: [poly.vertices[i + 1].x, poly.vertices[i + 1].y],
+            layer: entity.layer,
+          });
+        }
+      }
+    }
+  }
+
+  return segments;
+}
+
+function isPointNearPolygonEdge(pt: PointTuple, poly: PointTuple[], tolMm: number): boolean {
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const lenSq = dx * dx + dy * dy;
+    const t =
+      lenSq > 1e-8
+        ? Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / lenSq))
+        : 0;
+    const projX = a[0] + t * dx;
+    const projY = a[1] + t * dy;
+    if (Math.hypot(pt[0] - projX, pt[1] - projY) <= tolMm) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isPointNearOrInsidePart(pt: PointTuple, part: DetectedPart, tolMm: number = 1.0): boolean {
+  const bb = part.boundingBox;
+  if (
+    pt[0] < bb.minX - tolMm ||
+    pt[0] > bb.maxX + tolMm ||
+    pt[1] < bb.minY - tolMm ||
+    pt[1] > bb.maxY + tolMm
+  ) {
+    return false;
+  }
+  if (part.exterior.length < 3) return true;
+
+  const insideExterior =
+    pointInPolygon(pt, part.exterior) || isPointNearPolygonEdge(pt, part.exterior, tolMm);
+  if (!insideExterior) return false;
+
+  // Points strictly inside an internal cutout hole (away from hole perimeter) are not on metal skin
+  if (part.holes && part.holes.length > 0) {
+    for (const hole of part.holes) {
+      if (hole.length >= 3 && pointInPolygon(pt, hole) && !isPointNearPolygonEdge(pt, hole, tolMm)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function areSegmentEndpointsWithinPartBounds(
+  seg: Raw2DBendSegment,
+  part: DetectedPart,
+  overhangTolMm: number
+): boolean {
+  const bb = part.boundingBox;
+  return (
+    seg.start[0] >= bb.minX - overhangTolMm &&
+    seg.start[0] <= bb.maxX + overhangTolMm &&
+    seg.start[1] >= bb.minY - overhangTolMm &&
+    seg.start[1] <= bb.maxY + overhangTolMm &&
+    seg.end[0] >= bb.minX - overhangTolMm &&
+    seg.end[0] <= bb.maxX + overhangTolMm &&
+    seg.end[1] >= bb.minY - overhangTolMm &&
+    seg.end[1] <= bb.maxY + overhangTolMm
+  );
+}
+
+function assign2DBendMetadataToParts(
+  parts: DetectedPart[],
+  bendEntities: DxfEntity[]
+): Map<number, SheetMetalPartMeta> {
+  const metaMap = new Map<number, SheetMetalPartMeta>();
+  if (parts.length === 0 || bendEntities.length === 0) return metaMap;
+
+  const rawSegments = extractRaw2DBendSegments(bendEntities);
+  if (rawSegments.length === 0) return metaMap;
+
+  const perPartSegments = new Map<number, Raw2DBendSegment[]>();
+  // Sort candidate parts smallest-bbox-first so nested inner parts win over outer frames
+  const partsBySmallestArea = [...parts].sort(
+    (a, b) => a.boundingBox.width * a.boundingBox.height - b.boundingBox.width * b.boundingBox.height
+  );
+
+  for (const seg of rawSegments) {
+    const segLen = Math.hypot(seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]);
+    const mid: PointTuple = [(seg.start[0] + seg.end[0]) / 2, (seg.start[1] + seg.end[1]) / 2];
+    const q1: PointTuple = [
+      seg.start[0] * 0.75 + seg.end[0] * 0.25,
+      seg.start[1] * 0.75 + seg.end[1] * 0.25,
+    ];
+    const q3: PointTuple = [
+      seg.start[0] * 0.25 + seg.end[0] * 0.75,
+      seg.start[1] * 0.25 + seg.end[1] * 0.75,
+    ];
+    const inset = segLen > 4 ? 1.5 / segLen : 0.25;
+    const nearStart: PointTuple = [
+      seg.start[0] + (seg.end[0] - seg.start[0]) * inset,
+      seg.start[1] + (seg.end[1] - seg.start[1]) * inset,
+    ];
+    const nearEnd: PointTuple = [
+      seg.end[0] - (seg.end[0] - seg.start[0]) * inset,
+      seg.end[1] - (seg.end[1] - seg.start[1]) * inset,
+    ];
+
+    let owner: DetectedPart | null = null;
+    if (parts.length === 1) {
+      if (
+        isPointNearOrInsidePart(mid, parts[0], 1.5) ||
+        isPointNearOrInsidePart(seg.start, parts[0], 1.5) ||
+        isPointNearOrInsidePart(seg.end, parts[0], 1.5) ||
+        isPointNearOrInsidePart(nearStart, parts[0], 1.5) ||
+        isPointNearOrInsidePart(nearEnd, parts[0], 1.5)
+      ) {
+        owner = parts[0];
+      }
+    } else {
+      const overhangTolMm = Math.min(15.0, Math.max(2.0, segLen * 0.12));
+      for (const candidate of partsBySmallestArea) {
+        if (!areSegmentEndpointsWithinPartBounds(seg, candidate, overhangTolMm)) {
+          continue;
+        }
+        if (
+          isPointNearOrInsidePart(mid, candidate, 1.0) ||
+          (isPointNearOrInsidePart(q1, candidate, 1.0) && isPointNearOrInsidePart(q3, candidate, 1.0)) ||
+          (isPointNearOrInsidePart(nearStart, candidate, 1.0) &&
+            isPointNearOrInsidePart(nearEnd, candidate, 1.0))
+        ) {
+          owner = candidate;
+          break;
+        }
+      }
+    }
+
+    if (owner) {
+      const list = perPartSegments.get(owner.id) || [];
+      list.push(seg);
+      perPartSegments.set(owner.id, list);
+
+      // Ensure bend line is also present in internalLines for thumbnail rendering
+      const existsInInternal = owner.internalLines.some(
+        (il) =>
+          (Math.hypot(il.start[0] - seg.start[0], il.start[1] - seg.start[1]) < 0.5 &&
+            Math.hypot(il.end[0] - seg.end[0], il.end[1] - seg.end[1]) < 0.5) ||
+          (Math.hypot(il.start[0] - seg.end[0], il.start[1] - seg.end[1]) < 0.5 &&
+            Math.hypot(il.end[0] - seg.start[0], il.end[1] - seg.start[1]) < 0.5)
+      );
+      if (!existsInInternal) {
+        owner.internalLines.push({ start: seg.start, end: seg.end, entityIndex: -1 });
+      }
+    }
+  }
+
+  for (const part of parts) {
+    const segs = perPartSegments.get(part.id);
+    if (!segs || segs.length === 0) continue;
+
+    const bendGroups = groupCollinearBendSegments(segs);
+    const effectiveBendStrokes = bendGroups.reduce((sum, g) => sum + g.strokesCount, 0);
+    if (effectiveBendStrokes <= 0) continue;
+
+    const maxBendSpanMm = bendGroups.reduce((maxS, g) => Math.max(maxS, g.spanLengthMm), 0);
+    const outerArea = Math.abs(calculateSignedArea(part.exterior));
+    const holesArea = part.holes.reduce((sum, h) => sum + Math.abs(calculateSignedArea(h)), 0);
+    const netAreaMm2 = Math.max(
+      0,
+      outerArea > 0 ? outerArea - holesArea : part.boundingBox.width * part.boundingBox.height
+    );
+
+    metaMap.set(part.id, {
+      sourceFormat: 'dxf_2d',
+      classification: 'folded_sheet',
+      detectedThicknessMm: 0,
+      netAreaMm2: Math.round(netAreaMm2 * 100) / 100,
+      partWeightKg: 0,
+      chirality: 'symmetric',
+      autoRippedSeamCount: 0,
+      autoRippedLengthMm: 0,
+      countersinkCount: 0,
+      formingFeatureCount: 0,
+      bendGroups,
+      effectiveBendStrokes,
+      maxBendSpanMm,
+      maxRequiredTonnage: 0,
+      lockMirrorInNesting: false,
+      dfmWarnings: [],
+    });
+  }
+
+  return metaMap;
 }
 
 /**
  * Analyze a DXF file to detect multiple parts
  */
-export async function analyzeDxfForParts(filePath: string): Promise<DxfAnalysisResult> {
+export async function analyzeDxfForParts(
+  filePath: string,
+  options?: AnalyzeDxfOptions,
+): Promise<DxfAnalysisResult> {
   const fileName = filePath.split(/[/\\]/).pop() || filePath;
 
   try {
     // Read file content
     const content = await getFileService().readTextFile(filePath);
-
-    // Parse DXF
-    const parseResult = parseDxf(content);
-    if (!parseResult.success || !parseResult.data) {
-      throw new Error(parseResult.error || 'Failed to parse DXF');
-    }
-
-    // Extract entities
-    const allEntities = extractEntities(parseResult.data);
-    if (allEntities.length === 0) {
-      return {
-        isMultiPart: false,
-        partCount: 0,
-        parts: [],
-        warnings: ['No entities found in DXF file'],
-        originalFilePath: filePath,
-        originalFileName: fileName,
-      };
-    }
-
-    // Filter to supported geometry types only
-    const supportedTypes = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'SPLINE'];
-    const typeFilteredEntities = filterEntitiesByType(allEntities, supportedTypes);
-
-    // Filter out annotation line types
-    const filteredEntities = filterOutAnnotationLineTypes(typeFilteredEntities);
-
-    // Remove duplicate entities (same geometry drawn multiple times)
-    const { entities: dedupedEntities, removedCount } = removeDuplicateEntities(filteredEntities, 0.01);
-    if (removedCount > 0) {
-      console.log(`🔧 Removed ${removedCount} duplicate entities from ${fileName}`);
-    }
-
-    // Filter out text glyph entities (SolidWorks/AutoCAD text exported as tiny polylines)
-    const { entities, removedCount: textGlyphCount } = filterTextGlyphEntities(dedupedEntities);
-    if (textGlyphCount > 0) {
-      console.log(`🔤 Filtered out ${textGlyphCount} text glyph entities from ${fileName} (< ${MIN_REAL_PART_DIMENSION_MM}mm)`);
-    }
-
-    if (entities.length === 0) {
-      return {
-        isMultiPart: false,
-        partCount: 0,
-        parts: [],
-        warnings: ['No supported geometry entities found'],
-        originalFilePath: filePath,
-        originalFileName: fileName,
-      };
-    }
-
-    // Build contours
-    const rawContours = buildContours(entities, {
-      tolerance: 1.0,
-      autoClose: true,
-      minContourLength: 1,
-      separateClosedEntities: true,
-    });
-
-    // Post-filter: remove contours that are too small to be real parts
-    // This catches any remaining text glyph contours that survived entity-level filtering
-    // (e.g., text ARCs that connected with text LINEs to form tiny contours)
-    const contours = rawContours.filter((contour) => {
-      const bb = contour.boundingBox;
-      const maxDim = Math.max(bb.width, bb.height);
-      if (maxDim < MIN_REAL_PART_DIMENSION_MM) {
-        // Keep small single closed contours — they could be bolt holes
-        if (contour.single && contour.closed) {
-          return true;
-        }
-        console.log(
-          `🔤 Filtered out small contour: ${bb.width.toFixed(1)}x${bb.height.toFixed(1)}mm, ${contour.entities.length} entities (text glyph)`
-        );
-        return false;
-      }
-      return true;
-    });
-
-    if (rawContours.length !== contours.length) {
-      console.log(
-        `🔤 Removed ${rawContours.length - contours.length} small contours (text glyphs), ${contours.length} real contours remain`
-      );
-    }
-
-    console.log(`📐 analyzeDxfForParts "${fileName}": rawContours=${rawContours.length}, afterFilter=${contours.length}`);
-    const contourSummary = contours.map((c, i) => ({
-      i, closed: c.closed, single: c.single,
-      w: parseFloat(c.boundingBox.width.toFixed(1)), h: parseFloat(c.boundingBox.height.toFixed(1)),
-      minX: parseFloat(c.boundingBox.minX.toFixed(1)), minY: parseFloat(c.boundingBox.minY.toFixed(1)),
-      entities: c.entities.length,
-    }));
-    console.log(`📐 Contour summary:`, contourSummary);
-
-    // Write debug log to file
-    try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      const logPath = `E:/DEV_CONTEXT_PROJECTs/smart-cut-quote-tauri/debug_output/contour_debug_${Date.now()}.json`;
-      const logData = {
-        fileName, rawContours: rawContours.length, afterFilter: contours.length,
-        contours: contourSummary,
-      };
-      await invoke('write_debug_log', { path: logPath, content: JSON.stringify(logData, null, 2) });
-      console.log(`📝 Debug log written to: ${logPath}`);
-    } catch (e) {
-      console.warn('Could not write debug log:', e);
-    }
-
-    if (contours.length === 0) {
-      return {
-        isMultiPart: false,
-        partCount: 0,
-        parts: [],
-        warnings: ['No closed contours found'],
-        originalFilePath: filePath,
-        originalFileName: fileName,
-      };
-    }
-
-    // CHECK FOR OPEN CONTOURS - warn but do NOT block splitting
-    // Open contours are often decorative cut paths (slots, patterns) that are intentionally open
-    // detectMultipleParts() already filters to closed contours only, so splitting still works
-    const openContourIndices: number[] = [];
-    for (let i = 0; i < contours.length; i++) {
-      if (!contours[i].closed) {
-        openContourIndices.push(i);
-      }
-    }
-
-    if (openContourIndices.length > 0) {
-      console.warn(
-        `⚠️ File "${fileName}" has ${openContourIndices.length} open contour(s) - will skip them and split from closed contours only.`
-      );
-    }
-
-    // Convert contours to polygons
-    const polygons = contours.map((contour) => contourToPolygon(contour, 32, 100));
-
-    // Detect multiple parts (pass entities to detect internal lines)
-    const detectionResult = detectMultipleParts(
-      contours,
-      polygons,
-      {
-        connectionTolerance: 1.0,
-        partSeparationGap: 0.1,
-        curveSegments: 32,
-        rejectIfHasOpenContours: false, // open contours are decorative paths, don't block splitting
-      },
-      entities // Pass all entities to find internal lines
-    );
-
-    // Write detection result debug log
-    try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      const logPath = `E:/DEV_CONTEXT_PROJECTs/smart-cut-quote-tauri/debug_output/detection_debug_${Date.now()}.json`;
-      const logData = {
-        fileName,
-        totalParts: detectionResult.parts.length,
-        parts: detectionResult.parts.map((p, i) => ({
-          id: p.id,
-          idx: i,
-          bbox: p.boundingBox,
-          holesCount: p.holes.length,
-          sourceContourIndices: p.sourceContourIndices,
-          exteriorPointCount: p.exterior.length,
-        })),
-        warnings: detectionResult.warnings.slice(0, 20),
-        stats: detectionResult.stats,
-        _debugUnclusteredInfo: (detectionResult as any)?._debugUnclusteredInfo,
-        _debugUnclusteredCount: (detectionResult as any)?._debugUnclusteredCount,
-      };
-      await invoke('write_debug_log', { path: logPath, content: JSON.stringify(logData, null, 2) });
-      console.log(`📝 Detection debug log written to: ${logPath}`);
-    } catch (e) {
-      console.warn('Could not write detection debug log:', e);
-    }
-
-    // Convert detected parts to split results
-    // Note: part.id (detection ID) is stored in detectionId for partEntityMapping lookup
-    // partIndex uses array index for stable IDs across re-parsing
-    const parts: SplitPartResult[] = detectionResult.parts.map((part, arrayIndex) => ({
-      partIndex: arrayIndex, // Use array index for stable matching when re-parsing
-      detectionId: part.id, // Store original detection ID for partEntityMapping lookup
-      boundingBox: part.boundingBox,
-      contourCount: 1 + part.holes.length,
-      holeCount: part.holes.length,
-      estimatedCutLength: estimatePartCutLength(part),
-      sourceContourIndices: part.sourceContourIndices,
-      // Phase 3: Include original entity IDs for accurate save
-      originalEntityIds: part.originalEntityIds || [],
-      exteriorPolygon: part.exterior,
-      holePolygons: part.holes,
-      internalLines: part.internalLines,
-    }));
-
-    // Debug log
-    console.log('analyzeDxfForParts result:', {
-      filePath,
-      isMultiPart: parts.length > 1,
-      partCount: parts.length,
-      hasOriginalDxfData: !!detectionResult.originalDxfData,
-      originalDxfDataEntities: detectionResult.originalDxfData?.entities?.length,
-    });
-
+    const result = await analyzeDxfContentForParts(content, fileName, options);
     return {
-      isMultiPart: parts.length > 1,
-      partCount: parts.length,
-      parts,
-      warnings: detectionResult.warnings,
+      ...result,
       originalFilePath: filePath,
       originalFileName: fileName,
-      originalDxfData: detectionResult.originalDxfData,
     };
   } catch (error) {
     console.error('Error analyzing DXF for parts:', error);
@@ -637,8 +742,9 @@ export function createDxfFilesFromParts(
   }
 
   if (analysis.partCount <= 1) {
-    // Single part - return as-is with original file info
+    // Single part - return as-is with original file info + extracted partPolygon for unified preview & nesting
     const part = analysis.parts[0];
+    const hasValidPolygon = Boolean(part && part.exteriorPolygon && part.exteriorPolygon.length >= 3);
     return [
       {
         id: baseId,
@@ -649,6 +755,20 @@ export function createDxfFilesFromParts(
         operations: [],
         status: 'pending',
         selected: true,
+        sheetMetalMeta: part?.sheetMetalMeta,
+        ...(hasValidPolygon && part
+          ? {
+              detectionId: part.detectionId,
+              sourceContourIndices: part.sourceContourIndices,
+              originalEntityIds: part.originalEntityIds,
+              partPolygon: {
+                exterior: part.exteriorPolygon,
+                holes: part.holePolygons,
+                internalLines: part.internalLines,
+                boundingBox: part.boundingBox,
+              },
+            }
+          : {}),
         metadata: part
           ? {
               cutLength: part.estimatedCutLength,
@@ -682,6 +802,7 @@ export function createDxfFilesFromParts(
       operations: [],
       status: 'pending',
       selected: true,
+      sheetMetalMeta: part.sheetMetalMeta,
       // Multi-part fields
       originalFilePath: analysis.originalFilePath,
       partIndex: arrayIndex, // Use array index for stable partIndex across re-parsing
@@ -804,9 +925,13 @@ function entityToPoints(
     case 'LWPOLYLINE':
     case 'POLYLINE': {
       const polyEntity = entity as DxfPolylineEntity;
-      for (const vertex of polyEntity.vertices) {
-        points.push([vertex.x, vertex.y]);
-      }
+      points.push(...polylineToPoints(polyEntity, arcSegments));
+      break;
+    }
+
+    case 'ELLIPSE': {
+      const ellipseEntity = entity as DxfEllipseEntity;
+      points.push(...ellipseToPoints(ellipseEntity, Math.max(32, arcSegments * 2)));
       break;
     }
 
@@ -884,6 +1009,73 @@ export function calculatePolygonPerimeter(polygon: PointTuple[]): number {
   return perimeter;
 }
 
+function extractRawTextEntities(
+  rawEntities: Array<Record<string, unknown>>,
+  styleFontMap?: Record<string, string>,
+): DxfTextEntity[] {
+  const texts: DxfTextEntity[] = [];
+  for (const ent of rawEntities) {
+    const t = String(ent.type || '').toUpperCase();
+    if (t === 'TEXT') {
+      const raw = String(ent.text || '');
+      const style = ent.style ? String(ent.style) : undefined;
+      const content = decodeCadText(raw, {
+        isMText: false,
+        styleName: style,
+        styleFontMap,
+      }).text;
+      if (!content) continue;
+      const pos = (ent.startPoint || ent.position) as { x?: number; y?: number } | undefined;
+      texts.push({
+        id: ent.handle ? `handle-${ent.handle}` : `text-${texts.length}`,
+        type: 'TEXT',
+        content,
+        rawContent: raw,
+        position: { x: Number(pos?.x ?? 0), y: Number(pos?.y ?? 0) },
+        height: Number(ent.textHeight || 2.5),
+        rotation: Number(ent.rotation || 0),
+        layer: String(ent.layer || '0'),
+        hAlign: ent.halign === 1 ? 'center' : ent.halign === 2 ? 'right' : 'left',
+        vAlign:
+          ent.valign === 1
+            ? 'bottom'
+            : ent.valign === 2
+              ? 'middle'
+              : ent.valign === 3
+                ? 'top'
+                : 'baseline',
+        style,
+        inPaperSpace: ent.inPaperSpace === true,
+      });
+    } else if (t === 'MTEXT') {
+      const raw = String(ent.text || '');
+      const style = ent.style ? String(ent.style) : undefined;
+      const content = decodeCadText(raw, {
+        isMText: true,
+        styleName: style,
+        styleFontMap,
+      }).text;
+      if (!content) continue;
+      const pos = ent.position as { x?: number; y?: number } | undefined;
+      texts.push({
+        id: ent.handle ? `handle-${ent.handle}` : `mtext-${texts.length}`,
+        type: 'MTEXT',
+        content,
+        rawContent: raw,
+        position: { x: Number(pos?.x ?? 0), y: Number(pos?.y ?? 0) },
+        height: Number(ent.height || 2.5),
+        rotation: ((Number(ent.rotation || 0) * 180) / Math.PI),
+        layer: String(ent.layer || '0'),
+        hAlign: 'left',
+        vAlign: 'top',
+        style,
+        inPaperSpace: ent.inPaperSpace === true,
+      });
+    }
+  }
+  return texts;
+}
+
 /**
  * Analyze DXF content string for multiple parts (no file system access needed).
  * Identical logic to analyzeDxfForParts but accepts content directly.
@@ -891,7 +1083,8 @@ export function calculatePolygonPerimeter(polygon: PointTuple[]): number {
  */
 export async function analyzeDxfContentForParts(
   content: string,
-  fileName: string = 'unknown.dxf'
+  fileName: string = 'unknown.dxf',
+  options: AnalyzeDxfOptions = {},
 ): Promise<DxfAnalysisResult> {
   try {
     const parseResult = parseDxf(content);
@@ -899,14 +1092,101 @@ export async function analyzeDxfContentForParts(
       throw new Error(parseResult.error || 'Failed to parse DXF');
     }
 
-    const allEntities = extractEntities(parseResult.data);
-    if (allEntities.length === 0) {
-      return { isMultiPart: false, partCount: 0, parts: [], warnings: ['No entities found in DXF file'], originalFilePath: fileName, originalFileName: fileName };
+    const applyUnitScale = options.applyUnitScale ?? true;
+    const pre = preprocessParsedDxf(parseResult.data, content, {
+      applyUnitScale,
+      explicitScaleOverride: options.explicitScaleOverride,
+    });
+
+    const allModelEntities = pre.modelEntities;
+    if (allModelEntities.length === 0) {
+      return {
+        isMultiPart: false,
+        partCount: 0,
+        parts: [],
+        warnings: ['No entities found in DXF file'],
+        originalFilePath: fileName,
+        originalFileName: fileName,
+        unitInfo: pre.unitInfo,
+      };
     }
 
-    const supportedTypes = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'SPLINE'];
-    const typeFilteredEntities = filterEntitiesByType(allEntities, supportedTypes);
-    const filteredEntities = filterOutAnnotationLineTypes(typeFilteredEntities);
+    const styleFontMap = pre.extendedAnnotations.styleFontMap;
+
+    // Extract ALL text annotations BEFORE filtering out non-geometry types, decoding VN CAD fonts!
+    const modelTexts = extractRawTextEntities(
+      allModelEntities as unknown as Array<Record<string, unknown>>,
+      styleFontMap,
+    );
+    const modelAttribs: DxfTextEntity[] = pre.extendedAnnotations.attribTexts
+      .filter((a) => !a.inPaperSpace)
+      .map((a) => ({
+        ...a,
+        content: decodeCadText(a.rawContent || a.content, {
+          isMText: false,
+          styleName: a.style,
+          styleFontMap,
+        }).text,
+      }))
+      .filter((a) => a.content.length > 0);
+
+    const modelLeaders: CadLeaderCallout[] = pre.extendedAnnotations.leaderCallouts
+      .filter((l) => !l.inPaperSpace)
+      .map((l) => ({
+        ...l,
+        content: l.content
+          ? decodeCadText(l.rawText || l.content, {
+              isMText: true,
+              styleName: l.style,
+              styleFontMap,
+            }).text
+          : l.content,
+      }));
+
+    const mleaderTexts: DxfTextEntity[] = modelLeaders
+      .filter((l) => l.type === 'MLEADER' && l.content && l.content.trim().length > 0)
+      .map((l) => ({
+        id: l.id,
+        type: 'MLEADER' as const,
+        content: l.content || '',
+        rawContent: l.rawText || l.content || '',
+        position: { x: l.tailPoint.x, y: l.tailPoint.y },
+        height: l.height || 2.5,
+        rotation: 0,
+        layer: l.layer,
+        hAlign: 'left' as const,
+        vAlign: 'top' as const,
+        style: l.style,
+      }));
+    const mergedTextEntities: DxfTextEntity[] = [...modelTexts, ...modelAttribs, ...mleaderTexts];
+    const paperSpaceTexts: DxfTextEntity[] = [
+      ...extractRawTextEntities(pre.paperSpaceEntities, styleFontMap),
+      ...pre.extendedAnnotations.attribTexts
+        .filter((a) => a.inPaperSpace)
+        .map((a) => ({
+          ...a,
+          content: decodeCadText(a.rawContent || a.content, {
+            isMText: false,
+            styleName: a.style,
+            styleFontMap,
+          }).text,
+        })),
+    ];
+    const decodedBomTables: CadBomTable[] = pre.extendedAnnotations.bomTables
+      .filter((tb) => !tb.inPaperSpace)
+      .map((tb) => ({
+        ...tb,
+        cells: tb.cells.map((c) => decodeCadText(c, { isMText: true, styleFontMap }).text),
+      }));
+
+    const supportedTypes = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'ELLIPSE', 'SPLINE'];
+    const typeFilteredEntities = filterEntitiesByType(allModelEntities, supportedTypes);
+    // Step A: Preserve explicit sheet-metal bend/forming layers BEFORE annotation layer filtering
+    const { bendLayerEntities, cuttingCandidateEntities } =
+      partitionNonCuttingSheetMetalEntities(typeFilteredEntities);
+    // Step B: Filter out annotation/frame/dimension layers (BORDER, TITLEBLOCK, DIM, KHUNGTEN, BOM...)
+    const annotationLayerFiltered = filterOutAnnotationLayers(cuttingCandidateEntities);
+    const filteredEntities = filterOutAnnotationLineTypes(annotationLayerFiltered);
     const { entities: dedupedEntities, removedCount } = removeDuplicateEntities(filteredEntities, 0.01);
     if (removedCount > 0) console.log(`🔧 Removed ${removedCount} duplicate entities from ${fileName}`);
 
@@ -914,11 +1194,24 @@ export async function analyzeDxfContentForParts(
     if (textGlyphCount > 0) console.log(`🔤 Filtered out ${textGlyphCount} text glyph entities from ${fileName}`);
 
     if (entities.length === 0) {
-      return { isMultiPart: false, partCount: 0, parts: [], warnings: ['No supported geometry entities found'], originalFilePath: fileName, originalFileName: fileName };
+      return {
+        isMultiPart: false,
+        partCount: 0,
+        parts: [],
+        warnings: ['No supported geometry entities found'],
+        originalFilePath: fileName,
+        originalFileName: fileName,
+        unitInfo: pre.unitInfo,
+      };
     }
 
-    const rawContours = buildContours(entities, { tolerance: 1.0, autoClose: true, minContourLength: 1, separateClosedEntities: true });
-    const contours = rawContours.filter((contour) => {
+    const rawContours = buildContours(entities, {
+      tolerance: 1.0,
+      autoClose: true,
+      minContourLength: 1,
+      separateClosedEntities: true,
+    });
+    const sizedContours = rawContours.filter((contour) => {
       const bb = contour.boundingBox;
       const maxDim = Math.max(bb.width, bb.height);
       if (maxDim < MIN_REAL_PART_DIMENSION_MM) {
@@ -931,8 +1224,33 @@ export async function analyzeDxfContentForParts(
       return true;
     });
 
-    if (contours.length === 0) {
-      return { isMultiPart: false, partCount: 0, parts: [], warnings: ['No closed contours found'], originalFilePath: fileName, originalFileName: fileName };
+    if (sizedContours.length === 0) {
+      return {
+        isMultiPart: false,
+        partCount: 0,
+        parts: [],
+        warnings: ['No closed contours found'],
+        originalFilePath: fileName,
+        originalFileName: fileName,
+        unitInfo: pre.unitInfo,
+      };
+    }
+
+    const sizedPolygons = sizedContours.map((contour) => contourToPolygon(contour, 32, 100));
+
+    // Step C: Separate A0-A4 drawing frames & BOM table grids BEFORE containment clustering
+    let contours = sizedContours;
+    let polygons = sizedPolygons;
+    let excludedNoiseItems: ExcludedNoiseItem[] = [];
+    if (!options.disableFrameFilter) {
+      const frameRes = filterDrawingFramesAndTables(
+        sizedContours,
+        sizedPolygons,
+        mergedTextEntities,
+      );
+      contours = frameRes.keptIndices.map((idx) => sizedContours[idx]);
+      polygons = frameRes.keptIndices.map((idx) => sizedPolygons[idx]);
+      excludedNoiseItems = frameRes.excludedItems;
     }
 
     const openContourIndices: number[] = [];
@@ -940,11 +1258,24 @@ export async function analyzeDxfContentForParts(
       if (!contours[i].closed) openContourIndices.push(i);
     }
     if (openContourIndices.length > 0) {
-      console.warn(`⚠️ "${fileName}" has ${openContourIndices.length} open contour(s) - will skip them and split from closed contours only.`);
+      console.warn(
+        `⚠️ "${fileName}" has ${openContourIndices.length} open contour(s) - will skip them and split from closed contours only.`,
+      );
     }
 
-    const polygons = contours.map((contour) => contourToPolygon(contour, 32, 100));
-    const detectionResult = detectMultipleParts(contours, polygons, { connectionTolerance: 1.0, partSeparationGap: 0.1, curveSegments: 32, rejectIfHasOpenContours: false }, entities);
+    const detectionResult = detectMultipleParts(
+      contours,
+      polygons,
+      {
+        connectionTolerance: 1.0,
+        partSeparationGap: 0.1,
+        curveSegments: 32,
+        rejectIfHasOpenContours: false,
+        mergeAdjacentParts: false,
+      },
+      entities,
+    );
+    const bendMetaMap = assign2DBendMetadataToParts(detectionResult.parts, bendLayerEntities);
 
     const parts: SplitPartResult[] = detectionResult.parts.map((part, arrayIndex) => ({
       partIndex: arrayIndex,
@@ -958,7 +1289,28 @@ export async function analyzeDxfContentForParts(
       exteriorPolygon: part.exterior,
       holePolygons: part.holes,
       internalLines: part.internalLines,
+      sheetMetalMeta: bendMetaMap.get(part.id),
     }));
+
+    // Build enriched OriginalDxfData with FULL entities, FULL textEntities, leaders, and excluded frames
+    const enrichedOriginalData: OriginalDxfData | undefined = detectionResult.originalDxfData
+      ? {
+          ...detectionResult.originalDxfData,
+          entities: typeFilteredEntities,
+          textEntities: mergedTextEntities,
+          leaderCallouts: modelLeaders,
+          excludedPolygons: excludedNoiseItems.map((ex) => ({
+            id: ex.id,
+            reason: ex.reason,
+            exterior: ex.exteriorPolygon,
+            boundingBox: ex.boundingBox,
+          })),
+        }
+      : undefined;
+
+    const normalizedDxfContent = pre.wasTransformed
+      ? serializeNormalizedDxf(allModelEntities as unknown as Array<Record<string, unknown>>)
+      : undefined;
 
     return {
       isMultiPart: parts.length > 1,
@@ -967,14 +1319,25 @@ export async function analyzeDxfContentForParts(
       warnings: detectionResult.warnings,
       originalFilePath: fileName,
       originalFileName: fileName,
-      originalDxfData: detectionResult.originalDxfData,
+      originalDxfData: enrichedOriginalData,
+      unitInfo: pre.unitInfo,
+      excludedNoiseItems,
+      bomTables: decodedBomTables,
+      leaderCallouts: modelLeaders,
+      styleFontMap,
+      paperSpaceTexts,
+      wasTransformed: pre.wasTransformed,
+      normalizedDxfContent,
     };
   } catch (error) {
     console.error('Error analyzing DXF content for parts:', error);
     return {
-      isMultiPart: false, partCount: 0, parts: [],
+      isMultiPart: false,
+      partCount: 0,
+      parts: [],
       warnings: [error instanceof Error ? error.message : String(error)],
-      originalFilePath: fileName, originalFileName: fileName,
+      originalFilePath: fileName,
+      originalFileName: fileName,
     };
   }
 }

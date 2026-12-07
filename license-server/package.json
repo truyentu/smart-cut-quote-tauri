@@ -6,15 +6,15 @@
   "scripts": {
     "admin:ui": "node scripts/admin-ui.mjs",
     "admin:ui:check": "node scripts/admin-ui.mjs --check",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "@tsndr/cloudflare-worker-jwt": "^3.2.1",
-    "hono": "^4.12.14"
+    "hono": "^4.13.22"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.14.9",

@@ -50,4 +50,15 @@ describe('admin', () => {
 
     expect(res.status).toBe(200);
   });
+
+  it('rejects invalid days or max_machines and returns security headers', async () => {
+    const res = await SELF.fetch('http://x/admin/licenses', {
+      method: 'POST',
+      headers: H,
+      body: JSON.stringify({ email: 'c@d', plan: 'subscription_1y', days: -5, max_machines: 1 }),
+    });
+    expect(res.status).toBe(400);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
 });

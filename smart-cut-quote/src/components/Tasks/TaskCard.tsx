@@ -1,209 +1,440 @@
 /**
- * TaskCard Component
- * Displays a single task with actions
+ * TaskCard Component (v2 — Compact 2-Line F-Pattern Workshop Row)
  */
 
 import { useMemo } from 'react';
+import { Box, Button, Tooltip, Typography } from '@mui/material';
+import type { Task, TaskPriority } from '@smart-cut/core/database/taskRepository';
 import { useI18n } from '../../i18n';
+import { formatCurrency } from '../../lib/formatCurrency';
 import {
-  Box,
-  Card,
-  CardContent,
-  Typography,
-  IconButton,
-  Tooltip,
-  Chip,
-} from '@mui/material';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import WarningIcon from '@mui/icons-material/Warning';
-import type { Task } from '@smart-cut/core/database/taskRepository';
+  WORKSHOP_CATEGORY_MAP,
+  formatRelativeTaskTime,
+  resolveTaskDueBadge,
+} from './workshopTaskMeta';
 
-interface TaskCardProps {
+export interface TaskCardProps {
   task: Task;
-  onComplete?: (taskId: string) => void;
+  readOnly?: boolean;
+  onToggleComplete?: (task: Task) => void;
+  onSnooze?: (task: Task) => void;
   onEdit?: (task: Task) => void;
-  onDelete?: (taskId: string) => void;
   onOpenQuote?: (quoteId: string) => void;
+  onCopyPhone?: (phone: string) => void;
 }
+
+const PRIORITY_ACCENT: Record<TaskPriority, string> = {
+  high: '#dc2626',
+  medium: '#d97706',
+  low: '#16a34a',
+};
 
 export default function TaskCard({
   task,
-  onComplete,
+  readOnly = false,
+  onToggleComplete,
+  onSnooze,
   onEdit,
-  onDelete,
   onOpenQuote,
+  onCopyPhone,
 }: TaskCardProps) {
-  const { t } = useI18n();
+  const { language } = useI18n();
+  const isVi = language === 'vi';
 
-  // Check if task is overdue (auto task > 1 hour old)
-  const isOverdue = useMemo(() => {
-    if (task.type !== 'auto') return false;
-    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    return task.createdAt < oneHourAgo;
-  }, [task.type, task.createdAt]);
+  const isDone = task.status === 'completed';
+  const catMeta = WORKSHOP_CATEGORY_MAP[task.taskCategory] || WORKSHOP_CATEGORY_MAP.other;
+  const accentColor = isDone ? '#cbd5e1' : PRIORITY_ACCENT[task.priority] || '#d97706';
 
-  // Priority colors
-  const priorityColors = {
-    high: '#f44336',    // Red
-    medium: '#ff9800',  // Orange/Yellow
-    low: '#4caf50',     // Green
-  };
+  const dueBadge = useMemo(() => resolveTaskDueBadge(task, isVi), [task, isVi]);
 
-  const priorityLabels = {
-    high: t.tasks.priorityUrgent,
-    medium: t.tasks.priorityNormal,
-    low: t.tasks.priorityLow,
-  };
-
-  // Calculate time since created
-  const timeSinceCreated = useMemo(() => {
-    const now = new Date();
-    const diffMs = now.getTime() - task.createdAt.getTime();
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-    const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
-
-    if (diffHours > 0) {
-      return `${diffHours} giờ trước`;
+  const timeLabel = useMemo(() => {
+    if (isDone) {
+      return formatRelativeTaskTime(
+        task.completedAt || task.createdAt,
+        isVi,
+        isVi ? 'Hoàn thành' : 'Completed',
+      );
     }
-    return `${diffMins} phút trước`;
-  }, [task.createdAt]);
+    return formatRelativeTaskTime(
+      task.createdAt,
+      isVi,
+      task.type === 'auto' ? (isVi ? 'Gửi' : 'Sent') : (isVi ? 'Tạo' : 'Added'),
+    );
+  }, [isDone, task.completedAt, task.createdAt, task.type, isVi]);
+
+  const handlePhoneClick = () => {
+    if (!task.clientPhone) return;
+    const digits = task.clientPhone.replace(/[^\d+]/g, '');
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(digits || task.clientPhone).catch(() => {});
+    }
+    onCopyPhone?.(task.clientPhone);
+  };
 
   return (
-    <Card
+    <Box
+      data-testid={`task-row-${task.id}`}
       sx={{
-        mb: 1.5,
-        borderLeft: `4px solid ${priorityColors[task.priority]}`,
-        backgroundColor: isOverdue ? '#ffebee' : 'background.paper',
-        animation: isOverdue ? 'pulse 2s ease-in-out infinite' : 'none',
-        '@keyframes pulse': {
-          '0%, 100%': {
-            opacity: 1,
-          },
-          '50%': {
-            opacity: 0.85,
-          },
+        px: 2,
+        py: 1.25,
+        display: 'flex',
+        flexDirection: { xs: 'column', sm: 'row' },
+        alignItems: { xs: 'stretch', sm: 'center' },
+        justifyContent: 'space-between',
+        gap: 1.5,
+        borderLeft: `3.5px solid ${accentColor}`,
+        borderBottom: '1px solid',
+        borderBottomColor: 'divider',
+        backgroundColor:
+          dueBadge?.tone === 'overdue' ? 'rgba(220, 38, 38, 0.03)' : 'background.paper',
+        transition: 'background-color 0.15s ease',
+        '&:hover': {
+          backgroundColor:
+            dueBadge?.tone === 'overdue'
+              ? 'rgba(220, 38, 38, 0.055)'
+              : 'rgba(15, 23, 42, 0.025)',
+        },
+        '&:last-of-type': {
+          borderBottom: 'none',
         },
       }}
     >
-      <CardContent>
-        {/* Header Row */}
-        <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', mb: 1 }}>
-          <Box sx={{ flex: 1 }}>
-            {/* Task Type Badge */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-              <Chip
-                label={task.type === 'auto' ? 'AUTO' : t.tasks.customType || 'Custom'}
-                size="small"
+      {/* Left F-Pattern Column: 1-Tap Check / Auto Indicator + Primary Title + Secondary Context */}
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, minWidth: 0, flex: 1 }}>
+        {task.type === 'custom' ? (
+          <Tooltip
+            title={
+              isDone
+                ? isVi
+                  ? 'Khôi phục về Cần làm'
+                  : 'Restore to Pending'
+                : isVi
+                  ? 'Tích hoàn thành (1 chạm)'
+                  : 'Complete task (1 tap)'
+            }
+          >
+            <span>
+              <Box
+                component="button"
+                type="button"
+                disabled={readOnly || !onToggleComplete}
+                onClick={() => onToggleComplete?.(task)}
+                aria-label={
+                  isDone
+                    ? isVi
+                      ? 'Khôi phục công việc'
+                      : 'Restore task'
+                    : isVi
+                      ? 'Hoàn thành công việc'
+                      : 'Complete task'
+                }
+                data-testid={`task-toggle-${task.id}`}
                 sx={{
-                  backgroundColor: task.type === 'auto' ? '#e3f2fd' : '#f3e5f5',
-                  color: task.type === 'auto' ? '#1976d2' : '#9c27b0',
-                  fontWeight: 'bold',
-                  fontSize: '0.7rem',
+                  mt: '2px',
+                  width: 20,
+                  height: 20,
+                  borderRadius: '50%',
+                  border: `2px solid ${isDone ? '#16a34a' : accentColor}`,
+                  backgroundColor: isDone ? '#16a34a' : '#ffffff',
+                  color: isDone ? '#ffffff' : 'transparent',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  lineHeight: 1,
+                  p: 0,
+                  cursor: readOnly ? 'default' : 'pointer',
+                  flexShrink: 0,
+                  transition: 'all 0.15s ease',
+                  '&:hover:not(:disabled)': {
+                    borderColor: '#16a34a',
+                    backgroundColor: isDone ? '#15803d' : 'rgba(22, 163, 74, 0.12)',
+                    color: isDone ? '#ffffff' : '#16a34a',
+                  },
                 }}
-              />
-              <Chip
-                label={priorityLabels[task.priority]}
-                size="small"
-                sx={{
-                  backgroundColor: priorityColors[task.priority],
-                  color: 'white',
-                  fontWeight: 'bold',
-                  fontSize: '0.7rem',
-                }}
-              />
-              {isOverdue && (
-                <Chip
-                  icon={<WarningIcon sx={{ color: 'white !important' }} />}
-                  label={t.tasks.overdue.toUpperCase()}
-                  size="small"
-                  sx={{
-                    backgroundColor: '#d32f2f',
-                    color: 'white',
-                    fontWeight: 'bold',
-                    fontSize: '0.7rem',
-                  }}
-                />
-              )}
+              >
+                ✓
+              </Box>
+            </span>
+          </Tooltip>
+        ) : (
+          <Tooltip
+            title={
+              isVi
+                ? 'Tự động đóng khi báo giá chuyển sang Đã chấp nhận hoặc Từ chối'
+                : 'Closes automatically when quote is Accepted or Rejected'
+            }
+          >
+            <Box
+              sx={{
+                mt: '2px',
+                width: 20,
+                height: 20,
+                borderRadius: '50%',
+                backgroundColor: 'rgba(25, 118, 210, 0.12)',
+                color: 'primary.main',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '11px',
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              ⚡
+            </Box>
+          </Tooltip>
+        )}
+
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          {/* Line 1: Category Pill + Bold Task Title + Linked Quote Chip */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85, flexWrap: 'wrap' }}>
+            <Box
+              component="span"
+              sx={{
+                px: 0.9,
+                py: 0.2,
+                borderRadius: 1,
+                fontSize: '0.72rem',
+                fontWeight: 600,
+                backgroundColor:
+                  task.type === 'auto' ? 'rgba(25, 118, 210, 0.10)' : 'rgba(15, 23, 42, 0.06)',
+                color: task.type === 'auto' ? 'primary.main' : 'text.primary',
+                flexShrink: 0,
+              }}
+            >
+              {isVi ? catMeta.badgeVi : catMeta.badgeEn}
             </Box>
 
-            {/* Task Title */}
-            <Typography variant="body1" fontWeight="medium">
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 600,
+                fontSize: '0.86rem',
+                color: isDone ? 'text.secondary' : 'text.primary',
+                textDecoration: isDone ? 'line-through' : 'none',
+                wordBreak: 'break-word',
+              }}
+            >
               {task.title}
             </Typography>
 
-            {/* Task Description */}
-            {task.description && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                {task.description}
-              </Typography>
+            {task.quoteId && task.quoteName && onOpenQuote && (
+              <Box
+                component="button"
+                type="button"
+                onClick={() => onOpenQuote(task.quoteId!)}
+                data-testid={`task-quote-chip-${task.id}`}
+                sx={{
+                  px: 0.9,
+                  py: 0.2,
+                  borderRadius: 1,
+                  border: 'none',
+                  backgroundColor: 'rgba(25, 118, 210, 0.10)',
+                  color: 'primary.main',
+                  fontSize: '0.73rem',
+                  fontWeight: 700,
+                  fontVariantNumeric: 'tabular-nums',
+                  cursor: 'pointer',
+                  '&:hover': {
+                    textDecoration: 'underline',
+                    backgroundColor: 'rgba(25, 118, 210, 0.16)',
+                  },
+                }}
+              >
+                {task.quoteName} ↗
+              </Box>
             )}
-
-            {/* Time Info */}
-            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
-              {task.type === 'auto' && isOverdue && '⚠️ '}
-              {task.type === 'auto' ? 'Gửi' : 'Tạo'} {timeSinceCreated}
-            </Typography>
           </Box>
 
-          {/* Actions */}
-          <Box sx={{ display: 'flex', gap: 0.5, ml: 2 }}>
-            {/* Open Quote (for auto tasks) */}
-            {task.type === 'auto' && task.quoteId && onOpenQuote && (
-              <Tooltip title="Xem báo giá">
-                <IconButton
-                  size="small"
-                  onClick={() => onOpenQuote(task.quoteId!)}
-                  sx={{ color: 'primary.main' }}
+          {/* Line 2: Quote Value / Description / 1-Click Phone Copy / Relative Timestamp */}
+          <Box
+            sx={{
+              mt: 0.35,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1,
+              flexWrap: 'wrap',
+              color: 'text.secondary',
+              fontSize: '0.75rem',
+            }}
+          >
+            {typeof task.quoteTotal === 'number' && task.quoteTotal > 0 && (
+              <Box
+                component="span"
+                sx={{ fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}
+              >
+                {isVi ? 'Giá trị:' : 'Total:'} {formatCurrency(task.quoteTotal)}
+              </Box>
+            )}
+
+            {task.description && (
+              <Box component="span" sx={{ color: 'text.secondary' }}>
+                {task.description}
+              </Box>
+            )}
+
+            {task.clientPhone && (
+              <Tooltip
+                title={
+                  isVi
+                    ? 'Bấm để copy SĐT dán vào Zalo / Điện thoại'
+                    : 'Click to copy phone number'
+                }
+              >
+                <Box
+                  component="button"
+                  type="button"
+                  onClick={handlePhoneClick}
+                  data-testid={`task-copy-phone-${task.id}`}
+                  sx={{
+                    px: 0.8,
+                    py: 0.1,
+                    borderRadius: 1,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    backgroundColor: '#ffffff',
+                    color: 'text.primary',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    fontVariantNumeric: 'tabular-nums',
+                    cursor: 'pointer',
+                    '&:hover': {
+                      borderColor: 'primary.main',
+                      color: 'primary.main',
+                    },
+                  }}
                 >
-                  <OpenInNewIcon fontSize="small" />
-                </IconButton>
+                  📞 {task.clientPhone}
+                </Box>
               </Tooltip>
             )}
 
-            {/* Complete (only for custom tasks) */}
-            {task.type === 'custom' && onComplete && (
-              <Tooltip title="Hoàn thành">
-                <IconButton
-                  size="small"
-                  onClick={() => onComplete(task.id)}
-                  sx={{ color: 'success.main' }}
-                >
-                  <CheckCircleIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
-
-            {/* Edit (only for custom tasks) */}
-            {task.type === 'custom' && onEdit && (
-              <Tooltip title="Sửa">
-                <IconButton
-                  size="small"
-                  onClick={() => onEdit(task)}
-                  sx={{ color: 'info.main' }}
-                >
-                  <EditIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
-
-            {/* Delete (only for custom tasks) */}
-            {task.type === 'custom' && onDelete && (
-              <Tooltip title="Xóa">
-                <IconButton
-                  size="small"
-                  onClick={() => onDelete(task.id)}
-                  sx={{ color: 'error.main' }}
-                >
-                  <DeleteIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
+            <Box component="span">• {timeLabel}</Box>
           </Box>
         </Box>
-      </CardContent>
-    </Card>
+      </Box>
+
+      {/* Right Column: Due Status Pill + Contextual Row Actions */}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: { xs: 'flex-end', sm: 'flex-end' },
+          gap: 1,
+          flexShrink: 0,
+        }}
+      >
+        {dueBadge && (
+          <Box
+            component="span"
+            data-testid={`task-due-badge-${task.id}`}
+            sx={{
+              px: 1,
+              py: 0.3,
+              borderRadius: 1,
+              fontSize: '0.72rem',
+              fontWeight: dueBadge.tone === 'overdue' || dueBadge.tone === 'today' ? 700 : 500,
+              backgroundColor:
+                dueBadge.tone === 'overdue'
+                  ? 'rgba(220, 38, 38, 0.11)'
+                  : dueBadge.tone === 'today'
+                    ? 'rgba(217, 119, 6, 0.13)'
+                    : dueBadge.tone === 'snoozed'
+                      ? 'rgba(25, 118, 210, 0.10)'
+                      : 'rgba(15, 23, 42, 0.06)',
+              color:
+                dueBadge.tone === 'overdue'
+                  ? '#dc2626'
+                  : dueBadge.tone === 'today'
+                    ? '#b45309'
+                    : dueBadge.tone === 'snoozed'
+                      ? 'primary.main'
+                      : 'text.secondary',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {dueBadge.tone === 'overdue' ? '⚠ ' : dueBadge.tone === 'today' ? '⏰ ' : ''}
+            {dueBadge.label}
+          </Box>
+        )}
+
+        {task.type === 'auto' && !isDone && (
+          <>
+            {onSnooze && !readOnly && (
+              <Tooltip
+                title={
+                  isVi
+                    ? 'Khách hẹn trả lời sau — Dời nhắc nhở thêm 24 giờ'
+                    : 'Snooze reminder for 24 hours'
+                }
+              >
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="inherit"
+                  onClick={() => onSnooze(task)}
+                  data-testid={`task-snooze-${task.id}`}
+                  sx={{
+                    minWidth: 0,
+                    px: 1.2,
+                    py: 0.35,
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    textTransform: 'none',
+                    borderColor: 'divider',
+                  }}
+                >
+                  {isVi ? '⏰ Hẹn mai' : '⏰ +24h'}
+                </Button>
+              </Tooltip>
+            )}
+
+            {task.quoteId && onOpenQuote && (
+              <Button
+                size="small"
+                variant="contained"
+                disableElevation
+                onClick={() => onOpenQuote(task.quoteId!)}
+                data-testid={`task-open-quote-${task.id}`}
+                sx={{
+                  minWidth: 0,
+                  px: 1.35,
+                  py: 0.35,
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  textTransform: 'none',
+                }}
+              >
+                {isVi ? 'Mở BG →' : 'Open Quote →'}
+              </Button>
+            )}
+          </>
+        )}
+
+        {task.type === 'custom' && !isDone && onEdit && !readOnly && (
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={() => onEdit(task)}
+            data-testid={`task-edit-${task.id}`}
+            sx={{
+              minWidth: 0,
+              px: 1.15,
+              py: 0.3,
+              fontSize: '0.74rem',
+              fontWeight: 500,
+              textTransform: 'none',
+              color: 'text.secondary',
+              borderColor: 'divider',
+            }}
+          >
+            {isVi ? 'Sửa' : 'Edit'}
+          </Button>
+        )}
+      </Box>
+    </Box>
   );
 }

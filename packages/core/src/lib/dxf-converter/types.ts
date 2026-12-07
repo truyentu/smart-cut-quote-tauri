@@ -48,6 +48,8 @@ export interface DxfEntityBase {
   layer?: string;
   /** Line type name (e.g., 'Continuous', 'CENTERX2', 'HIDDEN') */
   lineType?: string;
+  /** True when the entity lives in Paper Space (group code 67 = 1) */
+  inPaperSpace?: boolean;
 }
 
 export interface DxfLineEntity extends DxfEntityBase {
@@ -86,6 +88,9 @@ export interface DxfEllipseEntity extends DxfEntityBase {
   type: 'ELLIPSE';
   center: Point2D;
   majorAxisEndPoint?: Point2D;
+  axisRatio?: number;
+  startAngle?: number;
+  endAngle?: number;
 }
 
 export interface DxfSplineEntity extends DxfEntityBase {
@@ -428,6 +433,11 @@ export interface MultiPartDetectionConfig {
   curveSegments: number;
   /** Reject detection if there are open contours (default: true) */
   rejectIfHasOpenContours?: boolean;
+  /**
+   * Merge adjacent/touching separate closed contours into a single bbox rectangle.
+   * Default `false` so distinct parts placed close together (< 1 mm) stay separate and intact.
+   */
+  mergeAdjacentParts?: boolean;
 }
 
 /**
@@ -497,8 +507,8 @@ export interface DxfTextEntity {
   /** Entity ID/Handle */
   id: string;
   /** Loại text */
-  type: 'TEXT' | 'MTEXT';
-  /** Nội dung text (đã normalize) */
+  type: 'TEXT' | 'MTEXT' | 'ATTRIB' | 'MLEADER';
+  /** Nội dung text (đã normalize & giải mã font VN) */
   content: string;
   /** Raw content (chưa strip formatting) */
   rawContent: string;
@@ -517,16 +527,92 @@ export interface DxfTextEntity {
   hAlign: 'left' | 'center' | 'right';
   /** Vertical alignment */
   vAlign: 'baseline' | 'bottom' | 'middle' | 'top';
+  /** DXF text style name (for TCVN3/VNI detection) */
+  style?: string;
+  /** True when text resides in Paper Space */
+  inPaperSpace?: boolean;
+  /** Optional ATTRIB tag name (e.g. QTY, SL, MATERIAL, THICKNESS) */
+  attribTag?: string;
+}
+
+export interface CadLeaderCallout {
+  id: string;
+  type: 'MLEADER' | 'LEADER';
+  /** Arrowhead tip coordinate pointing at the target part */
+  arrowTip: Point2D;
+  /** Landing / tail point near the text label */
+  tailPoint: Point2D;
+  /** Polyline vertices along leader line */
+  vertices: Point2D[];
+  /** Raw text string (for MLEADER directly; for LEADER linked to nearest TEXT/MTEXT) */
+  rawText?: string;
+  /** Normalized & decoded text */
+  content?: string;
+  layer: string;
+  height?: number;
+  style?: string;
+  inPaperSpace?: boolean;
+}
+
+export interface CadBomTable {
+  id: string;
+  layer: string;
+  position: Point2D;
+  rowCount: number;
+  columnCount: number;
+  /** Flat list of cell strings (row-major order) */
+  cells: string[];
+  /** Parsed structured rows (if header row matched Part/Qty/Material/Thickness) */
+  parsedRows?: Array<{
+    partCode?: string;
+    materialRaw?: string;
+    thicknessRaw?: string;
+    quantityRaw?: string;
+    rawRowText: string;
+  }>;
+  inPaperSpace?: boolean;
+}
+
+export interface DxfUnitInfo {
+  /** Raw DXF $INSUNITS code (0=unitless, 1=inch, 2=feet, 4=mm, 5=cm, 6=m) */
+  rawCode: number;
+  /** Human-readable unit label */
+  unitName: 'unitless' | 'inch' | 'feet' | 'mm' | 'cm' | 'm' | 'other';
+  /** Multiplicative scale factor to convert coordinates into millimeters */
+  scaleToMm: number;
+  /** True when rawCode indicates a non-mm explicit unit (e.g. inch, feet, cm, m) */
+  needsConfirmation: boolean;
+}
+
+export interface ExcludedNoiseItem {
+  id: string;
+  reason: 'drawing_frame' | 'bom_table' | 'annotation_layer';
+  label: string;
+  boundingBox: BoundingBox;
+  exteriorPolygon: PointTuple[];
+  holePolygons: PointTuple[][];
+  sourceContourIndices: number[];
+  originalEntityIds: string[];
+  estimatedCutLength: number;
 }
 
 /**
- * Original DXF data để hiển thị trong split view
+ * Original DXF data để hiển thị trong split view & DwgDxfInspectorModal
  */
 export interface OriginalDxfData {
-  /** Tất cả entities (để render) */
+  /** Tất cả entities hình học (để render) */
   entities: DxfEntity[];
-  /** Text entities (để hiển thị annotations) */
+  /** Text entities (để hiển thị annotations & đọc ghi chú) */
   textEntities: DxfTextEntity[];
+  /** Leader/MLeader callouts pointing to parts */
+  leaderCallouts?: CadLeaderCallout[];
+  /** Excluded drawing frames / BOM tables (rendered dashed gray in viewer) */
+  excludedPolygons?: Array<{
+    id: string;
+    reason: ExcludedNoiseItem['reason'];
+    exterior: PointTuple[];
+    boundingBox: BoundingBox;
+  }>;
   /** Overall bounding box */
   boundingBox: BoundingBox;
   /** Mapping: partId → entityIds */

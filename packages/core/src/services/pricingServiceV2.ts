@@ -13,12 +13,19 @@ import {
   Machine as DbMachine,
   Operation,
   AppSettings,
+  type HoleFeeCombinationMode,
 } from '../database';
+import type { SheetMetalPartMeta } from '../types/stepUnfold';
+import {
+  calculatePartBendingCost,
+  estimatePartWeightKg,
+} from './bendingPricingService';
 
 export interface CostBreakdown {
   material: number;
   cutting: number;
   piercing: number;
+  bending?: number;
   operations: number;
   markup: number;
   unitCost: number;
@@ -35,6 +42,7 @@ export interface QuoteCostSummary {
   parts: PartCost[];
   materialCost: number;
   cuttingCost: number;
+  bendingCost?: number;
   operationsCost: number;
   subtotal: number;
   priceMarkup: number;
@@ -180,35 +188,126 @@ export function calculateMaterialCostPerPart(
 }
 
 /**
- * Calculate cutting cost (Length-based)
- * Formula: Cutting Cost = Cut Length (m) × Price Per Meter ($/m) × Quantity
+ * Resolve cutting unit price per meter (VND/m) according to Pricing Engine V3 settings:
  *
- * This method calculates cost based on the total length of cuts,
- * which is more predictable and easier to understand than time-based calculations.
+ * 1. 'length_x_thickness' (default for VN workshops):
+ *      pricePerMeter = material.thickness (mm) × ratePerMMm (VND/m/mm)
+ *      where ratePerMMm looks up settings.cut_rates_by_material_group[material.name]
+ *      (case-insensitive) and falls back to settings.default_cut_rate_per_m_mm (default 3000).
+ *
+ * 2. 'price_per_meter':
+ *      Uses material.cut_price_per_meter directly (falls back to length × thickness if <= 0).
+ *
+ * 3. 'hourly_rate':
+ *      Uses machine.hourly_rate (or settings.default_hourly_rate) divided by cutting speed in m/hour.
+ *      Note: material.cutting_speed in DB is stored in mm/min (e.g. 3000 mm/min = 3 m/min = 180 m/hour).
+ */
+export function resolveCutRatePerMMm(
+  materialName: string,
+  settings?: Pick<AppSettings, 'default_cut_rate_per_m_mm' | 'cut_rates_by_material_group'>
+): number {
+  const fallback =
+    typeof settings?.default_cut_rate_per_m_mm === 'number' &&
+    Number.isFinite(settings.default_cut_rate_per_m_mm) &&
+    settings.default_cut_rate_per_m_mm > 0
+      ? settings.default_cut_rate_per_m_mm
+      : 3000;
+
+  const map = settings?.cut_rates_by_material_group;
+  if (map && materialName) {
+    const target = materialName.trim().toLowerCase();
+    for (const [k, v] of Object.entries(map)) {
+      if (k.trim().toLowerCase() === target && Number.isFinite(v) && v > 0) {
+        return v;
+      }
+    }
+  }
+  return fallback;
+}
+
+export function resolveCutPricePerMeter(
+  material: Pick<MaterialStock, 'name' | 'thickness' | 'cut_price_per_meter' | 'cutting_speed'>,
+  settings?: Pick<
+    AppSettings,
+    | 'cutting_pricing_mode'
+    | 'default_cut_rate_per_m_mm'
+    | 'cut_rates_by_material_group'
+    | 'default_hourly_rate'
+  >,
+  machine?: Pick<DbMachine, 'hourly_rate'> | null
+): number {
+  const mode = settings?.cutting_pricing_mode || 'length_x_thickness';
+
+  if (mode === 'price_per_meter') {
+    if (material.cut_price_per_meter > 0) {
+      return material.cut_price_per_meter;
+    }
+    return Math.max(0, material.thickness) * resolveCutRatePerMMm(material.name, settings);
+  }
+
+  if (mode === 'hourly_rate') {
+    const hourlyRate =
+      machine && machine.hourly_rate > 0
+        ? machine.hourly_rate
+        : settings?.default_hourly_rate || 0;
+    if (hourlyRate > 0 && material.cutting_speed > 0) {
+      // DB cutting_speed is mm/min -> convert to m/min, then m/hour
+      const speedMetersPerMin = material.cutting_speed / 1000;
+      const speedMetersPerHour = speedMetersPerMin * 60;
+      return Math.round((hourlyRate / speedMetersPerHour) * 100) / 100;
+    }
+    return material.cut_price_per_meter > 0
+      ? material.cut_price_per_meter
+      : Math.max(0, material.thickness) * resolveCutRatePerMMm(material.name, settings);
+  }
+
+  // Default: 'length_x_thickness'
+  const ratePerMMm = resolveCutRatePerMMm(material.name, settings);
+  return Math.round(Math.max(0, material.thickness) * ratePerMMm * 100) / 100;
+}
+
+/**
+ * Calculate cutting cost (Length-based)
+ * Formula: Cutting Cost = Cut Length (m) × Price Per Meter × Quantity
  */
 export function calculateCuttingCost(
   cutLength: number,           // mm
-  cutPricePerMeter: number,    // $/meter
+  cutPricePerMeter: number,    // price per meter
   quantity: number
 ): number {
-  // Convert mm to meters
   const cutLengthM = cutLength / 1000;
-
-  // Calculate cutting cost: Length (m) × Price ($/m) × Quantity
   const cost = cutLengthM * cutPricePerMeter * quantity;
-
   return Math.round(cost * 100) / 100;
 }
 
 /**
- * Calculate piercing cost
+ * Calculate piercing cost with configurable free-pierce threshold per part.
+ * Only pierces strictly above freePierces are billed:
+ *   chargedPierces = max(0, pierceCount - freePierces)
+ */
+export function calculatePiercingCostWithThreshold(
+  pierceCount: number,
+  pierceCost: number,
+  quantity: number,
+  freePierces: number = 0
+): { cost: number; pierceCount: number; chargedPierces: number } {
+  const safeCount = Math.max(0, Math.floor(pierceCount || 0));
+  const safeFree = Math.max(0, Math.floor(freePierces || 0));
+  const chargedPierces = Math.max(0, safeCount - safeFree);
+  const cost = Math.round(chargedPierces * Math.max(0, pierceCost || 0) * Math.max(0, quantity || 0) * 100) / 100;
+  return { cost, pierceCount: safeCount, chargedPierces };
+}
+
+/**
+ * Calculate piercing cost (backwards-compatible wrapper with optional freePierces threshold)
  */
 export function calculatePiercingCost(
   pierceCount: number,
   pierceCost: number,
-  quantity: number
+  quantity: number,
+  freePierces: number = 0
 ): number {
-  return Math.round(pierceCount * pierceCost * quantity * 100) / 100;
+  return calculatePiercingCostWithThreshold(pierceCount, pierceCost, quantity, freePierces).cost;
 }
 
 /**
@@ -232,6 +331,62 @@ export function calculateSmallHoleSurcharge(
   const surcharge = Math.round(chargedCount * surchargePerHole * quantity * 100) / 100;
 
   return { surcharge, smallHoleCount, chargedCount };
+}
+
+/**
+ * Combine piercing threshold fee and small-hole surcharge without double-charging by default.
+ * - 'max_only' (recommended): charges Math.max(piercingCost, smallHoleSurcharge)
+ * - 'additive': charges piercingCost + smallHoleSurcharge
+ */
+export function combinePiercingAndSmallHoleFees(
+  piercingCost: number,
+  smallHoleSurcharge: number,
+  mode: HoleFeeCombinationMode = 'max_only'
+): {
+  totalHoleCost: number;
+  appliedPiercingCost: number;
+  appliedSmallHoleSurcharge: number;
+} {
+  const safePierce = Math.max(0, Number.isFinite(piercingCost) ? piercingCost : 0);
+  const safeSmall = Math.max(0, Number.isFinite(smallHoleSurcharge) ? smallHoleSurcharge : 0);
+
+  if (mode === 'additive') {
+    return {
+      totalHoleCost: Math.round((safePierce + safeSmall) * 100) / 100,
+      appliedPiercingCost: safePierce,
+      appliedSmallHoleSurcharge: safeSmall,
+    };
+  }
+
+  if (safeSmall >= safePierce) {
+    return {
+      totalHoleCost: Math.round(safeSmall * 100) / 100,
+      appliedPiercingCost: 0,
+      appliedSmallHoleSurcharge: safeSmall,
+    };
+  }
+  return {
+    totalHoleCost: Math.round(safePierce * 100) / 100,
+    appliedPiercingCost: safePierce,
+    appliedSmallHoleSurcharge: 0,
+  };
+}
+
+/**
+ * Prevent double-charging when a part already has automatic CNC bending calculated
+ * AND a legacy 'Bending' / 'Chấn' operation name is still attached to the part.
+ */
+export function filterDuplicateBendingOperations(
+  operationNames: string[],
+  autoBendingActive: boolean
+): string[] {
+  if (!autoBendingActive || !operationNames || operationNames.length === 0) {
+    return operationNames || [];
+  }
+  return operationNames.filter((name) => {
+    const norm = name.trim().toLowerCase();
+    return norm !== 'bending' && norm !== 'chấn' && norm !== 'chan' && norm !== 'cnc bending';
+  });
 }
 
 /**
@@ -319,6 +474,8 @@ export async function calculatePartCost(
     area: number;
     operations: string[];
     boundingBox?: { width: number; height: number }; // Optional: for more accurate material cost
+    sheetMetalMeta?: SheetMetalPartMeta;
+    manualBendStrokesOverride?: number;
   }
 ): Promise<PartCost> {
   const materials = await getMaterials();
@@ -333,21 +490,54 @@ export async function calculatePartCost(
     throw new Error(`Material or machine not found for part ${partData.id}`);
   }
 
-  // Calculate individual costs
+  // Calculate individual costs (Pricing Engine V3)
+  const cutPricePerMeter = resolveCutPricePerMeter(material, settings, machine);
   const cuttingCost = calculateCuttingCost(
     partData.cutLength,
-    material.cut_price_per_meter,
+    cutPricePerMeter,
     partData.quantity
   );
 
+  const effectivePierceCost =
+    settings.default_pierce_cost !== undefined && settings.default_pierce_cost > 0
+      ? settings.default_pierce_cost
+      : material.pierce_cost;
   const piercingCost = calculatePiercingCost(
     partData.pierceCount,
-    material.pierce_cost,
-    partData.quantity
+    effectivePierceCost,
+    partData.quantity,
+    settings.free_pierces ?? 0
   );
 
-  const operationsCost = calculateOperationsCost(
+  // Smart Bending Cost (Milestone 1 + v2 material/tier/setup — strictly isolated from pierceCount/cutLength)
+  const meta = partData.sheetMetalMeta;
+  const effectiveAreaMm2 = meta?.netAreaMm2 || partData.area || 0;
+  const partWeightKg =
+    meta?.partWeightKg && meta.partWeightKg > 0
+      ? meta.partWeightKg
+      : estimatePartWeightKg(effectiveAreaMm2, material.thickness, material.density);
+  const bendRes = calculatePartBendingCost({
+    quantity: partData.quantity,
+    thicknessMm: material.thickness,
+    partWeightKg,
+    effectiveBendStrokes: meta?.effectiveBendStrokes || 0,
+    manualBendStrokesOverride:
+      partData.manualBendStrokesOverride !== undefined
+        ? partData.manualBendStrokesOverride
+        : meta?.manualBendStrokesOverride,
+    bendGroups: meta?.bendGroups,
+    maxBendSpanMm: meta?.maxBendSpanMm,
+    materialGroup: material.name,
+    settings,
+  });
+  const bendingCost = bendRes.totalBendingCost;
+
+  const filteredOperations = filterDuplicateBendingOperations(
     partData.operations,
+    bendingCost > 0 && settings.bending_enabled_auto !== false
+  );
+  const operationsCost = calculateOperationsCost(
+    filteredOperations,
     operations,
     {
       quantity: partData.quantity,
@@ -380,7 +570,7 @@ export async function calculatePartCost(
   }
 
   // Calculate subtotal
-  const subtotal = materialCost + cuttingCost + piercingCost + operationsCost;
+  const subtotal = materialCost + cuttingCost + piercingCost + bendingCost + operationsCost;
 
   // Apply markup
   const markupPercent = settings.default_price_markup;
@@ -396,6 +586,7 @@ export async function calculatePartCost(
       material: materialCost,
       cutting: cuttingCost,
       piercing: piercingCost,
+      bending: bendingCost,
       operations: operationsCost,
       markup,
       unitCost: Math.round(unitCost * 100) / 100,
@@ -418,6 +609,7 @@ export async function calculateAllPartsCosts(
     materialThickness?: number;
     machine?: string;
     operations: string[];
+    sheetMetalMeta?: SheetMetalPartMeta;
     metadata?: {
       cutLength: number;
       pierceCount: number;
@@ -437,6 +629,7 @@ export async function calculateAllPartsCosts(
   const partCosts: PartCost[] = [];
   let totalMaterialCost = 0;
   let totalCuttingCost = 0;
+  let totalBendingCost = 0;
   let totalOperationsCost = 0;
 
   for (const file of files) {
@@ -470,11 +663,13 @@ export async function calculateAllPartsCosts(
         area: file.metadata.area,
         operations: file.operations,
         boundingBox: file.metadata.dimensions,
+        sheetMetalMeta: file.sheetMetalMeta,
       });
 
       partCosts.push(partCost);
       totalMaterialCost += partCost.breakdown.material;
       totalCuttingCost += partCost.breakdown.cutting;
+      totalBendingCost += partCost.breakdown.bending || 0;
       totalOperationsCost += partCost.breakdown.operations;
     } catch (err) {
       console.error(`Failed to calculate cost for ${file.name}:`, err);
@@ -482,7 +677,7 @@ export async function calculateAllPartsCosts(
   }
 
   // Calculate totals
-  const subtotal = totalMaterialCost + totalCuttingCost + totalOperationsCost;
+  const subtotal = totalMaterialCost + totalCuttingCost + totalBendingCost + totalOperationsCost;
   const priceMarkup = subtotal * (settings.default_price_markup / 100);
   const materialMarkup = 0; // Not used in current implementation
   const beforeTax = subtotal + priceMarkup + materialMarkup;
@@ -493,6 +688,7 @@ export async function calculateAllPartsCosts(
     parts: partCosts,
     materialCost: Math.round(totalMaterialCost * 100) / 100,
     cuttingCost: Math.round(totalCuttingCost * 100) / 100,
+    bendingCost: Math.round(totalBendingCost * 100) / 100,
     operationsCost: Math.round(totalOperationsCost * 100) / 100,
     subtotal: Math.round(subtotal * 100) / 100,
     priceMarkup: Math.round(priceMarkup * 100) / 100,
@@ -543,9 +739,14 @@ export default {
   clearPricingCache,
   calculateMaterialCost,
   calculateMaterialCostPerPart,
+  resolveCutRatePerMMm,
+  resolveCutPricePerMeter,
   calculateCuttingCost,
+  calculatePiercingCostWithThreshold,
   calculatePiercingCost,
   calculateSmallHoleSurcharge,
+  combinePiercingAndSmallHoleFees,
+  filterDuplicateBendingOperations,
   calculateOperationCost,
   calculateOperationsCost,
   calculatePartCost,

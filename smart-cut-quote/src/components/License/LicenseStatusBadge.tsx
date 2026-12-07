@@ -15,11 +15,12 @@ export default function LicenseStatusBadge({ state }: LicenseStatusBadgeProps) {
 
   if (state.state === 'Active') {
     const next = new Date(state.next_verify_due_at * 1000).toLocaleString();
+    const isEarlyAccess = (state.plan || '').toLowerCase() === 'early_access';
     return (
       <Chip
         size="small"
         color="success"
-        label={t.license.statusActive}
+        label={isEarlyAccess ? 'Trải nghiệm sớm' : t.license.statusActive}
         title={t.license.nextVerifyAt.replace('{time}', next)}
       />
     );
@@ -27,6 +28,10 @@ export default function LicenseStatusBadge({ state }: LicenseStatusBadgeProps) {
 
   if (state.state === 'Trial') {
     return <Chip size="small" color="warning" label={t.license.statusTrial.replace('{days}', String(state.days_left))} />;
+  }
+
+  if (state.state === 'PendingZalo') {
+    return <Chip size="small" color="warning" label="Chờ duyệt Zalo" />;
   }
 
   if (state.state === 'Expired') {

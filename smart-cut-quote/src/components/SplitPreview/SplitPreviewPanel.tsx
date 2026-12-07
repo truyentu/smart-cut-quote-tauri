@@ -23,6 +23,7 @@ import type {
   SplitPreviewMaterial,
 } from '../../lib/dxf-converter/types';
 import { useI18n } from '../../i18n';
+import type { MaterialSelectionPrefs } from '../../utils/materialSelectionMode';
 
 interface SplitPreviewPanelProps {
   /** Part being previewed */
@@ -45,6 +46,9 @@ interface SplitPreviewPanelProps {
 
   /** Current part index (for display) */
   currentPartIndex?: number;
+
+  /** Workshop quick material selection preferences */
+  selectionPrefs?: MaterialSelectionPrefs;
 }
 
 export default function SplitPreviewPanel({
@@ -55,6 +59,7 @@ export default function SplitPreviewPanel({
   existingConfig,
   totalParts,
   currentPartIndex,
+  selectionPrefs,
 }: SplitPreviewPanelProps) {
   const { t } = useI18n();
   // State for configuration
@@ -140,7 +145,7 @@ export default function SplitPreviewPanel({
       </Box>
 
       {/* Split Panels */}
-      <Box sx={{ flex: 1, minHeight: { xs: 220, xl: 300 } }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <PanelGroup direction="horizontal">
           {/* Left Panel: Selected Part */}
           <Panel defaultSize={50} minSize={25}>
@@ -267,7 +272,7 @@ export default function SplitPreviewPanel({
               </Box>
 
               {/* Original DXF Viewer */}
-              <Box sx={{ flex: 1, position: 'relative' }}>
+              <Box sx={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
                 <OriginalDxfViewer
                   originalData={originalDxfData}
                   highlightedPartId={selectedPart.id}
@@ -290,6 +295,7 @@ export default function SplitPreviewPanel({
         onQuantityChange={setQuantity}
         onApply={handleApply}
         isLoading={isApplying}
+        selectionPrefs={selectionPrefs}
       />
     </Box>
   );

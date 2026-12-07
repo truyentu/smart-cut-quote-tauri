@@ -1,0 +1,42 @@
+{
+  "name": "case4_thick_plate_gussets",
+  "strip_height": 1500.0,
+  "items": [
+    {
+      "id": 0,
+      "demand": 10,
+      "dxf": "heavy_gusset_420x280.dxf",
+      "allowed_orientations": [0.0, 90.0, 180.0, 270.0],
+      "shape": {
+        "type": "simple_polygon",
+        "data": [
+          [0.0, 0.0], [380.0, 120.0], [420.0, 210.0], [110.0, 280.0], [0.0, 190.0]
+        ]
+      }
+    },
+    {
+      "id": 1,
+      "demand": 12,
+      "dxf": "diagonal_brace_460x140.dxf",
+      "allowed_orientations": [0.0, 90.0, 180.0, 270.0],
+      "shape": {
+        "type": "simple_polygon",
+        "data": [
+          [0.0, 0.0], [410.0, 215.0], [355.0, 310.0], [-55.0, 95.0]
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "demand": 8,
+      "dxf": "notched_baseplate_340x300.dxf",
+      "allowed_orientations": [0.0, 90.0, 180.0, 270.0],
+      "shape": {
+        "type": "simple_polygon",
+        "data": [
+          [0.0, 0.0], [340.0, 0.0], [340.0, 220.0], [220.0, 300.0], [0.0, 300.0]
+        ]
+      }
+    }
+  ]
+}

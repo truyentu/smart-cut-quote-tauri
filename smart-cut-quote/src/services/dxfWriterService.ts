@@ -4,7 +4,7 @@
  */
 
 import DxfWriter from 'dxf-writer';
-import { invoke } from '@tauri-apps/api/core';
+import { getAppPlatform } from '../platform';
 import type { DxfEntity } from '../types/dxfHealing';
 
 /**
@@ -45,8 +45,8 @@ export async function writeDxfFile(
   // Generate DXF string
   const dxfString = dxf.toDxfString();
 
-  // Write to file via Tauri
-  await invoke('write_dxf_file', { path: filePath, content: dxfString });
+  // Write to file via active platform adapter
+  await getAppPlatform().files.writeTextFile(filePath, dxfString);
 }
 
 /**

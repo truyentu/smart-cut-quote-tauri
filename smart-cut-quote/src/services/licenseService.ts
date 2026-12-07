@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { getAppPlatform } from '../platform';
 
 export type LicenseState =
   | {
@@ -15,6 +15,13 @@ export type LicenseState =
       trial_end: number;
       days_left: number;
     }
+  | {
+      state: 'PendingZalo';
+      zalo_verify_code: string;
+      zalo_contact_phone: string;
+      phone_display: string;
+      company_name: string;
+    }
   | { state: 'NotActivated' }
   | { state: 'Expired'; reason: string }
   | { state: 'Blocked'; reason: string };
@@ -26,19 +33,23 @@ export interface LicenseConfig {
   release_channel: string;
 }
 
-export const getLicenseState = () => invoke<LicenseState>('license_state');
+export const getLicenseState = () => getAppPlatform().license.getState();
 
-export const getLicenseConfig = () => invoke<LicenseConfig>('license_config');
+export const getLicenseConfig = () => getAppPlatform().license.getConfig();
 
 export const activateLicense = (key: string) =>
-  invoke<LicenseState>('license_activate', { key: key.trim() });
+  getAppPlatform().license.activate(key.trim());
 
-export const recheckLicense = () => invoke<LicenseState>('license_recheck');
+export const recheckLicense = () => getAppPlatform().license.recheck();
 
-export const deactivateLicense = () => invoke<LicenseState>('license_deactivate');
+export const deactivateLicense = () => getAppPlatform().license.deactivate();
 
 export function isLicenseBlocking(state: LicenseState | null): boolean {
-  // TODO: restore after testing
-  return false;
-  // return state?.state === 'NotActivated' || state?.state === 'Expired' || state?.state === 'Blocked';
+  if (!state) return true;
+  return (
+    state.state === 'NotActivated' ||
+    state.state === 'PendingZalo' ||
+    state.state === 'Expired' ||
+    state.state === 'Blocked'
+  );
 }

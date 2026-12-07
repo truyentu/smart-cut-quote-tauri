@@ -20,7 +20,11 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { DxfFile } from '../../types/quote';
 import DxfViewer from '../Viewer/DxfViewer';
+import PartViewer from '../Viewer/PartViewer';
 import { useI18n } from '../../i18n';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
+import { useWebGuestMode } from '../../services/webGuestMode';
+import GuestLockedPriceBadge from '../SaaS/GuestLockedPriceBadge';
 
 interface PreviewDialogProps {
   file: DxfFile | null;
@@ -48,7 +52,10 @@ function TabPanel({ children, value, index }: TabPanelProps) {
 }
 
 export default function PreviewDialog({ file, open, onClose }: PreviewDialogProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const isVi = language === 'vi';
+  const { isMobile } = useResponsiveLayout();
+  const guestRestricted = useWebGuestMode() !== 'none';
   const [activeTab, setActiveTab] = useState(0);
   const [notes, setNotes] = useState('');
   const [addToReport, setAddToReport] = useState(false);
@@ -65,30 +72,42 @@ export default function PreviewDialog({ file, open, onClose }: PreviewDialogProp
       onClose={onClose}
       maxWidth="md"
       fullWidth
+      fullScreen={isMobile}
       PaperProps={{
-        sx: {
-          height: '80vh',
-          maxHeight: '800px',
-        },
+        sx: isMobile
+          ? undefined
+          : {
+              height: '80vh',
+              maxHeight: '800px',
+            },
       }}
     >
       {/* Dialog Title */}
-      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Typography variant="h6">{file.name}</Typography>
+      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+        <Typography variant="h6" component="span" noWrap sx={{ minWidth: 0, flex: 1 }}>
+          {file.name}
+        </Typography>
         <IconButton
           edge="end"
           color="inherit"
           onClick={onClose}
           aria-label="close"
           size="small"
+          sx={isMobile ? { minWidth: 40, minHeight: 40 } : undefined}
         >
           <CloseIcon />
         </IconButton>
       </DialogTitle>
 
       {/* Tabs */}
-      <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 3 }}>
-        <Tabs value={activeTab} onChange={handleTabChange} aria-label="preview tabs">
+      <Box sx={{ borderBottom: 1, borderColor: 'divider', px: isMobile ? 1.5 : 3 }}>
+        <Tabs
+          value={activeTab}
+          onChange={handleTabChange}
+          aria-label="preview tabs"
+          variant={isMobile ? 'scrollable' : 'standard'}
+          scrollButtons={isMobile ? 'auto' : false}
+        >
           <Tab label="Part Detail" id="preview-tab-0" />
           <Tab label="Cost Detail" id="preview-tab-1" />
           <Tab label="Tech Details" id="preview-tab-2" />
@@ -96,31 +115,47 @@ export default function PreviewDialog({ file, open, onClose }: PreviewDialogProp
       </Box>
 
       {/* Dialog Content */}
-      <DialogContent sx={{ p: 3, overflow: 'auto' }}>
+      <DialogContent sx={{ p: isMobile ? 1.5 : 3, overflow: 'auto' }}>
         {/* Tab 1: Part Detail */}
         <TabPanel value={activeTab} index={0}>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            {/* Large DXF Viewer */}
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 2 : 3 }}>
+            {/* Large Unified Part / DXF Viewer */}
             <Box
               sx={{
                 width: '100%',
-                height: 400,
+                height: isMobile ? 260 : 400,
                 border: '1px solid #ddd',
                 borderRadius: 1,
                 overflow: 'hidden',
-                backgroundColor: '#f5f5f5',
+                backgroundColor: '#f8fafc',
+                ...(file.partPolygon?.exterior?.length ? { p: 1, display: 'flex' } : {}),
               }}
             >
-              <DxfViewer filePath={file.path} fileId={file.id} />
+              {file.partPolygon?.exterior?.length ? (
+                <PartViewer
+                  key={`dialog-part-${file.id}-${file.editVersion || 0}-${file.partPolygon.exterior.length}-${file.partPolygon.holes.length}`}
+                  exterior={file.partPolygon.exterior}
+                  holes={file.partPolygon.holes}
+                  internalLines={file.partPolygon.internalLines}
+                  boundingBox={file.partPolygon.boundingBox}
+                  showDimensions={true}
+                  showHideInternalToggle={Boolean(file.partPolygon.internalLines?.length)}
+                  enableZoomPan={true}
+                />
+              ) : (
+                <DxfViewer filePath={file.path} fileId={file.id} />
+              )}
             </Box>
 
             {/* Part Information */}
-            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
-              <Box>
+            <Box sx={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 2 }}>
+              <Box sx={{ minWidth: 0 }}>
                 <Typography variant="caption" color="text.secondary">
                   File Name
                 </Typography>
-                <Typography variant="body1">{file.name}</Typography>
+                <Typography variant="body1" sx={{ wordBreak: 'break-word' }}>
+                  {file.name}
+                </Typography>
               </Box>
               <Box>
                 <Typography variant="caption" color="text.secondary">
@@ -173,60 +208,128 @@ export default function PreviewDialog({ file, open, onClose }: PreviewDialogProp
           </Box>
         </TabPanel>
 
-        {/* Tab 2: Cost Detail (Placeholder) */}
+        {/* Tab 2: Cost Detail */}
         <TabPanel value={activeTab} index={1}>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <Typography variant="h6" gutterBottom>
-              Cost Breakdown
+              {isVi ? 'Chi tiết chi phí gia công' : 'Cost Breakdown'}
             </Typography>
             <Box sx={{ p: 3, bgcolor: '#f5f5f5', borderRadius: 1 }}>
-              <Typography variant="body2" color="text.secondary" textAlign="center">
-                Cost detail calculations will be displayed here
-              </Typography>
-              <Box sx={{ mt: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2">Material Cost:</Typography>
-                  <Typography variant="body2" fontWeight="medium">
-                    $0.00
-                  </Typography>
-                </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2">Cutting Cost:</Typography>
-                  <Typography variant="body2" fontWeight="medium">
-                    $0.00
-                  </Typography>
-                </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2">Operations Cost:</Typography>
-                  <Typography variant="body2" fontWeight="medium">
-                    $0.00
-                  </Typography>
-                </Box>
+              {guestRestricted ? (
                 <Box
-                  sx={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    mt: 1,
-                    pt: 1,
-                    borderTop: '1px solid #ddd',
-                  }}
+                  data-testid="preview-dialog-cost-locked"
+                  sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}
                 >
-                  <Typography variant="body1" fontWeight="bold">
-                    Unit Fabrication Cost:
+                  <Typography variant="body2" color="text.secondary" textAlign="center">
+                    {isVi
+                      ? 'Đăng ký miễn phí 30 ngày qua SĐT Zalo để mở khóa đơn giá & thành tiền gia công chi tiết.'
+                      : 'Sign up free for 30 days via Zalo phone to unlock detailed fabrication pricing.'}
                   </Typography>
-                  <Typography variant="body1" fontWeight="bold" color="primary">
-                    {file.unitFabricationCost?.toFixed(2) || '0'}
-                  </Typography>
+                  <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="body2">{isVi ? 'Chi phí vật liệu:' : 'Material Cost:'}</Typography>
+                      <GuestLockedPriceBadge compact reason="view_price" />
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="body2">{isVi ? 'Chi phí cắt:' : 'Cutting Cost:'}</Typography>
+                      <GuestLockedPriceBadge compact reason="view_price" />
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="body2">{isVi ? 'Chi phí nguyên công:' : 'Operations Cost:'}</Typography>
+                      <GuestLockedPriceBadge compact reason="view_price" />
+                    </Box>
+                    {(file.sheetMetalMeta?.manualBendStrokesOverride ??
+                      file.sheetMetalMeta?.effectiveBendStrokes ??
+                      0) > 0 && (
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Typography variant="body2">{isVi ? 'Chi phí chấn:' : 'Bending Cost:'}</Typography>
+                        <GuestLockedPriceBadge compact reason="view_price" />
+                      </Box>
+                    )}
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        mt: 1,
+                        pt: 1,
+                        borderTop: '1px solid #ddd',
+                      }}
+                    >
+                      <Typography variant="body1" fontWeight="bold">
+                        {isVi ? 'Đơn giá gia công:' : 'Unit Fabrication Cost:'}
+                      </Typography>
+                      <GuestLockedPriceBadge reason="view_price" />
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="body1" fontWeight="bold">
+                        {isVi
+                          ? `Thành tiền gia công (x${file.quantity}):`
+                          : `Total Fabrication Cost (x${file.quantity}):`}
+                      </Typography>
+                      <GuestLockedPriceBadge reason="view_price" />
+                    </Box>
+                  </Box>
                 </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body1" fontWeight="bold">
-                    Total Fabrication Cost (x{file.quantity}):
+              ) : (
+                <>
+                  <Typography variant="body2" color="text.secondary" textAlign="center">
+                    Cost detail calculations will be displayed here
                   </Typography>
-                  <Typography variant="body1" fontWeight="bold" color="primary">
-                    {file.totalFabricationCost?.toFixed(2) || '0'}
-                  </Typography>
-                </Box>
-              </Box>
+                  <Box sx={{ mt: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <Typography variant="body2">Material Cost:</Typography>
+                      <Typography variant="body2" fontWeight="medium">
+                        $0.00
+                      </Typography>
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <Typography variant="body2">Cutting Cost:</Typography>
+                      <Typography variant="body2" fontWeight="medium">
+                        $0.00
+                      </Typography>
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <Typography variant="body2">Operations Cost:</Typography>
+                      <Typography variant="body2" fontWeight="medium">
+                        $0.00
+                      </Typography>
+                    </Box>
+                    {(file.bendingCost || 0) > 0 && (
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <Typography variant="body2">Bending Cost:</Typography>
+                        <Typography variant="body2" fontWeight="medium">
+                          {file.bendingCost?.toFixed(2)}
+                        </Typography>
+                      </Box>
+                    )}
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        mt: 1,
+                        pt: 1,
+                        borderTop: '1px solid #ddd',
+                      }}
+                    >
+                      <Typography variant="body1" fontWeight="bold">
+                        Unit Fabrication Cost:
+                      </Typography>
+                      <Typography variant="body1" fontWeight="bold" color="primary">
+                        {file.unitFabricationCost?.toFixed(2) || '0'}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <Typography variant="body1" fontWeight="bold">
+                        Total Fabrication Cost (x{file.quantity}):
+                      </Typography>
+                      <Typography variant="body1" fontWeight="bold" color="primary">
+                        {file.totalFabricationCost?.toFixed(2) || '0'}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </>
+              )}
             </Box>
           </Box>
         </TabPanel>
@@ -237,8 +340,8 @@ export default function PreviewDialog({ file, open, onClose }: PreviewDialogProp
             <Typography variant="h6" gutterBottom>
               Technical Specifications
             </Typography>
-            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
-              <Box>
+            <Box sx={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 2 }}>
+              <Box sx={{ minWidth: 0 }}>
                 <Typography variant="caption" color="text.secondary">
                   Material
                 </Typography>

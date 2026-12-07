@@ -5,19 +5,19 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "opener:default",
     "dialog:default",
     "fs:default",
-    "fs:allow-desktop-write",
     "fs:allow-write-text-file",
+    "fs:allow-write-file",
     "fs:allow-read-text-file",
-    "fs:allow-download-read",
-    "fs:allow-download-read-recursive",
+    "fs:allow-read-file",
     {
       "identifier": "fs:scope",
       "allow": [
         { "path": "$TEMP/scq-dwg-*/**" },
-        { "path": "$TEMP/scq-dwg-*" }
+        { "path": "$TEMP/scq-dwg-*" },
+        { "path": "$APPDATA/cad-parts/**" },
+        { "path": "$APPDATA/cad-parts" }
       ]
     },
     "sql:default",

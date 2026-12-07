@@ -4,6 +4,7 @@
  */
 
 import { create } from 'zustand';
+import { assertQuoteTarget, type QuoteEditTarget } from '../components/mini-cad/quoteEditTarget';
 import { DxfFile, NestingResult, Client, QuoteSummary, MaterialCostByType } from '../types/quote';
 import {
   saveQuote,
@@ -20,8 +21,18 @@ import {
   createDxfFilesFromParts,
   type DxfAnalysisResult,
 } from '../services/dxfPartSplitterService';
+import {
+  TrialDailyLimitError,
+  consumeWebTrialAction,
+} from '../services/webTrialUsageService';
+import { isWebGuestRestricted, openWebAuthModal } from '../services/webGuestMode';
 
 interface QuoteState {
+  draftSessionId: string;
+  cadReceipts: Map<string, { signature: string; ids: string[] }>;
+  addCadParts: (expectedDraft: string, requestId: string, files: DxfFile[]) => string[];
+  applyCadParts: (target: QuoteEditTarget, requestId: string, signature: string, updates: DxfFile[]) => string[];
+  replaceCadPartGroup: (target: QuoteEditTarget, requestId: string, signature: string, replacements: DxfFile[]) => string[];
   // State
   currentStage: number;
   client: Client | null;
@@ -54,6 +65,10 @@ interface QuoteState {
   setStage: (stage: number) => void;
   setClient: (client: Client) => void;
   addFiles: (files: DxfFile[]) => void;
+  replaceFilesAndResetCalculations: (
+    nextFiles: DxfFile[],
+    analysisResults?: Map<string, DxfAnalysisResult>,
+  ) => void;
   removeFile: (fileId: string) => void;
   updateFile: (fileId: string, updates: Partial<DxfFile>) => void;
   setNestingResult: (result: NestingResult | null, svgUrl?: string | null) => void;
@@ -102,6 +117,83 @@ const initialState = {
 
 export const useQuoteStore = create<QuoteState>((set, get) => ({
   ...initialState,
+  draftSessionId: crypto.randomUUID(),
+  cadReceipts: new Map(),
+  applyCadParts: (target, requestId, signature, updates) => {
+    const state = get();
+    if (state.draftSessionId !== target.draftId) throw new Error('Báo giá đích đã thay đổi.');
+    const receipt = state.cadReceipts.get(requestId);
+    if (receipt) { if (receipt.signature !== signature) throw new Error('Apply request conflict.'); return [...receipt.ids]; }
+    assertQuoteTarget(target, state.draftSessionId, state.files);
+    const byId = new Map(updates.map(f => [f.id, f]));
+    if (!updates.length || byId.size !== target.files.length || updates.length !== target.files.length || target.files.some(f => !byId.has(f.id))) throw new Error('Apply phải giữ đủ identity của nhóm part.');
+    const ids = updates.map(f => f.id), receipts = new Map(state.cadReceipts), analysis = new Map(state.dxfAnalysisResults);
+    receipts.set(requestId, { signature, ids });
+    analysis.delete(target.sourcePath); for (const old of target.files) { analysis.delete(old.path); if (old.originalFilePath) analysis.delete(old.originalFilePath); }
+    set({ files: state.files.map(f => byId.get(f.id) ?? f), cadReceipts: receipts, dxfAnalysisResults: analysis, nestingResult: null, nestingSvgUrl: null, batchedNestingResults: null, summary: null, materialCostsByType: [], showSplitPreview: false });
+    return ids;
+  },
+  replaceCadPartGroup: (target, requestId, signature, replacements) => {
+    const state = get();
+    if (state.draftSessionId !== target.draftId) throw new Error('Báo giá đích đã thay đổi.');
+    const receipt = state.cadReceipts.get(requestId);
+    if (receipt) { if (receipt.signature !== signature) throw new Error('Apply request conflict.'); return [...receipt.ids]; }
+    assertQuoteTarget(target, state.draftSessionId, state.files);
+    if (!replacements.length || new Set(replacements.map(f => f.id)).size !== replacements.length) {
+      throw new Error('Danh sách part thay thế không hợp lệ.');
+    }
+    const targetIdSet = new Set(target.files.map(f => f.id));
+    const remainingIds = new Set(state.files.filter(f => !targetIdSet.has(f.id)).map(f => f.id));
+    if (replacements.some(f => remainingIds.has(f.id))) {
+      throw new Error('Part ID thay thế bị trùng với dòng khác trong báo giá.');
+    }
+    const nextFiles: DxfFile[] = [];
+    let inserted = false;
+    for (const f of state.files) {
+      if (targetIdSet.has(f.id)) {
+        if (!inserted) {
+          nextFiles.push(...replacements);
+          inserted = true;
+        }
+        continue;
+      }
+      nextFiles.push(f);
+    }
+    if (!inserted) throw new Error('Không tìm thấy nhóm part đích trong báo giá.');
+    const ids = replacements.map(f => f.id), receipts = new Map(state.cadReceipts), analysis = new Map(state.dxfAnalysisResults);
+    receipts.set(requestId, { signature, ids });
+    analysis.delete(target.sourcePath);
+    for (const old of target.files) {
+      analysis.delete(old.path);
+      if (old.originalFilePath) analysis.delete(old.originalFilePath);
+    }
+    set({
+      files: nextFiles,
+      cadReceipts: receipts,
+      dxfAnalysisResults: analysis,
+      nestingResult: null,
+      nestingSvgUrl: null,
+      batchedNestingResults: null,
+      summary: null,
+      materialCostsByType: [],
+      showSplitPreview: false,
+    });
+    return ids;
+  },
+  addCadParts: (expectedDraft, requestId, files) => {
+    const state = get();
+    if (state.draftSessionId !== expectedDraft) throw new Error('Báo giá đã đổi. Quay về và mở lại Mini CAD từ báo giá đích.');
+    const signature = JSON.stringify(files), receipt = state.cadReceipts.get(requestId);
+    if (receipt) {
+      if (receipt.signature !== signature) throw new Error('CAD request đã dùng cho nội dung khác.');
+      return [...receipt.ids];
+    }
+    if (!files.length || new Set(files.map(f => f.id)).size !== files.length || files.some(f => state.files.some(old => old.id === f.id))) throw new Error('CAD batch rỗng hoặc trùng part ID.');
+    const ids = files.map(f => f.id), receipts = new Map(state.cadReceipts);
+    receipts.set(requestId, { signature, ids });
+    set({ files: [...state.files, ...files], cadReceipts: receipts, nestingResult: null, nestingSvgUrl: null, batchedNestingResults: null, summary: null, materialCostsByType: [], showSplitPreview: false });
+    return ids;
+  },
 
   setStage: (stage: number) => set({ currentStage: stage }),
 
@@ -111,6 +203,26 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
     set((state) => ({
       files: [...state.files, ...files],
     })),
+
+  replaceFilesAndResetCalculations: (nextFiles, analysisResults) =>
+    set((state) => {
+      const mergedAnalysis = new Map(state.dxfAnalysisResults);
+      if (analysisResults) {
+        for (const [k, v] of analysisResults) {
+          mergedAnalysis.set(k, v);
+        }
+      }
+      return {
+        files: nextFiles,
+        dxfAnalysisResults: mergedAnalysis,
+        nestingResult: null,
+        nestingSvgUrl: null,
+        batchedNestingResults: null,
+        summary: null,
+        materialCostsByType: [],
+        showSplitPreview: false,
+      };
+    }),
 
   removeFile: (fileId: string) =>
     set((state) => ({
@@ -144,14 +256,28 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
 
   setSummary: (summary: QuoteSummary) => set({ summary }),
 
-  resetQuote: () => set(initialState),
+  resetQuote: () => set({ ...initialState, dxfAnalysisResults: new Map(), draftSessionId: crypto.randomUUID(), cadReceipts: new Map() }),
 
   // Save current quote to database
   saveCurrentQuote: async (notes?: string) => {
-    const { client, files, nestingResult, summary } = get();
+    if (isWebGuestRestricted()) {
+      openWebAuthModal({ initialTab: 'register', reason: 'export_pdf' });
+      throw new Error(
+        'Vui lòng đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để lưu và xuất báo giá.',
+      );
+    }
+
+    const { client, files, nestingResult, summary, draftSessionId } = get();
 
     if (!client) {
       throw new Error('No client selected');
+    }
+
+    // Enforce 5 new quotes/day limit on Web SaaS Trial (no-op on Desktop or Paid Active;
+    // editing an existing quote calls `updateCurrentQuote` and never deducts quota).
+    const quota = await consumeWebTrialAction('quote_create', `quote:${draftSessionId}`);
+    if (!quota.allowed) {
+      throw new TrialDailyLimitError(quota.limitInfo);
     }
 
     const savedQuote = await saveQuote(client, files, nestingResult || undefined, summary || undefined, notes);
@@ -169,6 +295,10 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
 
   // Update current quote in database
   updateCurrentQuote: async (updates) => {
+    if (isWebGuestRestricted()) {
+      openWebAuthModal({ initialTab: 'register', reason: 'export_pdf' });
+      throw new Error('WEB_GUEST_RESTRICTED');
+    }
     const { currentQuoteId, files, nestingResult, summary } = get();
 
     if (!currentQuoteId) {
@@ -230,6 +360,7 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
 
     set({
       currentQuoteId: quote.id,
+      draftSessionId: crypto.randomUUID(), cadReceipts: new Map(),
       currentQuoteNumber: quote.quoteNumber,
       client: {
         id: quote.clientId,
@@ -272,6 +403,7 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
     // Restore entire quote state
     set({
       currentQuoteId: quote.id,
+      draftSessionId: crypto.randomUUID(), cadReceipts: new Map(),
       currentQuoteNumber: quote.quoteNumber,
       client: {
         id: quote.clientId,
@@ -387,7 +519,41 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
             oldExteriorLength: oldPart.partPolygon?.exterior?.length,
             newExteriorLength: newPart.partPolygon?.exterior?.length,
           });
-          // Preserve user-configured fields and increment editVersion
+          // Preserve user-configured fields (including manualBendStrokesOverride) and increment editVersion
+          const mergedMeta = newPart.sheetMetalMeta
+            ? {
+                ...newPart.sheetMetalMeta,
+                ...(oldPart.sheetMetalMeta?.manualBendStrokesOverride !== undefined
+                  ? { manualBendStrokesOverride: oldPart.sheetMetalMeta.manualBendStrokesOverride }
+                  : {}),
+              }
+            : oldPart.sheetMetalMeta?.manualBendStrokesOverride !== undefined
+              ? {
+                  ...(oldPart.sheetMetalMeta || {
+                    sourceFormat: 'dxf_2d' as const,
+                    classification: 'folded_sheet' as const,
+                    detectedThicknessMm: oldPart.materialThickness || 0,
+                    netAreaMm2: newPart.metadata?.area || 0,
+                    partWeightKg: 0,
+                    chirality: 'symmetric' as const,
+                    autoRippedSeamCount: 0,
+                    autoRippedLengthMm: 0,
+                    countersinkCount: 0,
+                    formingFeatureCount: 0,
+                    bendGroups: [],
+                    effectiveBendStrokes: 0,
+                    maxBendSpanMm: 0,
+                    maxRequiredTonnage: 0,
+                    lockMirrorInNesting: false,
+                    dfmWarnings: [],
+                  }),
+                  effectiveBendStrokes: 0,
+                  bendGroups: [],
+                  maxBendSpanMm: 0,
+                  manualBendStrokesOverride: oldPart.sheetMetalMeta.manualBendStrokesOverride,
+                }
+              : undefined;
+
           return {
             ...newPart,
             quantity: oldPart.quantity,
@@ -399,6 +565,7 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
             materialThickness: oldPart.materialThickness,
             priceMarkup: oldPart.priceMarkup,
             selected: oldPart.selected,
+            sheetMetalMeta: mergedMeta,
             editVersion: (oldPart.editVersion || 0) + 1, // Increment to force thumbnail re-render
           };
         }

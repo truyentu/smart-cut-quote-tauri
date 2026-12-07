@@ -386,6 +386,119 @@ dialog::backdrop {
   box-shadow: var(--shadow);
 }
 
+.hidden {
+  display: none !important;
+}
+
+.tab-bar {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--line);
+}
+
+.tab-btn.active {
+  color: white;
+  background: var(--accent-2);
+  border-color: var(--accent-2);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: white;
+  background: var(--danger);
+}
+
+.kind-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.kind-pill.crash { color: var(--danger); background: var(--danger-soft); }
+.kind-pill.bug { color: #b54708; background: var(--warn-soft); }
+.kind-pill.feature { color: #175cd3; background: #eff8ff; }
+.kind-pill.feedback { color: #067647; background: var(--ok-soft); }
+
+.detail-dialog {
+  width: min(760px, calc(100vw - 28px));
+}
+
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 0.88rem;
+  color: var(--muted);
+  margin: 12px 0;
+}
+
+.detail-box {
+  white-space: pre-wrap;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.detail-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.detail-attachments img {
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+
+.detail-diag {
+  margin-bottom: 14px;
+}
+
+.detail-diag pre {
+  max-height: 200px;
+  overflow: auto;
+  background: #101828;
+  color: #e4e7ec;
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+}
+
+.detail-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 @media (max-width: 1100px) {
   .workspace {
     grid-template-columns: 1fr;
@@ -413,4 +526,88 @@ dialog::backdrop {
   .stats-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.mt-20 {
+  margin-top: 20px;
+}
+
+.mt-12 {
+  margin-top: 12px;
+}
+
+.lead-status-select {
+  margin-top: 6px;
+  padding: 6px;
+  font-size: 0.82rem;
+}
+
+button.ok {
+  background: #079455;
+}
+
+button.purple {
+  background: #6941c6;
+}
+
+.btn-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-decoration: none;
+  color: #fff;
+  background: #0068ff;
+}
+
+.status.pending_zalo {
+  color: #a15c00;
+  background: var(--warn-soft);
+}
+
+.status.hot_lead {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.status.trial_active {
+  color: #175cd3;
+  background: #eff8ff;
+}
+
+.status.contacted {
+  color: #6941c6;
+  background: #f4f3ff;
+}
+
+.status.paid {
+  color: #067647;
+  background: var(--ok-soft);
+}
+
+.usage-hit {
+  color: var(--danger);
+  font-weight: 800;
+}
+
+.lead-note {
+  min-width: 180px;
+  font-size: 0.85rem;
+  padding: 8px;
+}
+
+.reset-code-big {
+  text-align: center;
+  padding: 14px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: #fff8eb;
+  border: 2px dashed var(--accent);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 1.5rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
 }

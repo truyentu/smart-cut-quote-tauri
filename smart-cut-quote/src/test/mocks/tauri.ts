@@ -8,10 +8,22 @@ export const core = {
   invoke,
 };
 
+export const listen = vi.fn().mockResolvedValue(() => {});
+export const emit = vi.fn();
+
 export const event = {
-  listen: vi.fn().mockResolvedValue(() => {}),
-  emit: vi.fn(),
+  listen,
+  emit,
 };
+
+export const onDragDropEvent = vi.fn().mockResolvedValue(() => {});
+
+export const getCurrentWebview = vi.fn(() => ({
+  label: 'test-webview',
+  listen,
+  emit,
+  onDragDropEvent,
+}));
 
 export const window = {
   getCurrent: () => ({

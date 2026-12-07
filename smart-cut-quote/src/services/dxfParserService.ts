@@ -11,7 +11,7 @@ import DxfParser, {
   type IPolylineEntity,
   type ISplineEntity,
 } from 'dxf-parser';
-import { invoke } from '@tauri-apps/api/core';
+import { getAppPlatform } from '../platform';
 import type { DxfEntity, DxfVertex, ParsedDxf } from '../types/dxfHealing';
 
 // dxf-parser returns IEntity for every entity type. Geometry fields are optional
@@ -38,16 +38,11 @@ const _splineDebugInfo: {
 }[] = [];
 
 /**
- * Write debug log to file via Tauri
+ * Debug log helper (console-only in dev; no arbitrary disk writes)
  */
 async function writeParserDebugLog(content: string): Promise<void> {
-  try {
-    await invoke('write_debug_log', {
-      path: 'E:/DEV_CONTEXT_PROJECTs/smart-cut-quote-tauri/debug_output/parser_spline_debug.json',
-      content,
-    });
-  } catch (e) {
-    console.warn('Could not write parser debug log:', e);
+  if (import.meta.env.DEV) {
+    console.debug('[DXF Parser Debug]', content.slice(0, 500));
   }
 }
 
@@ -57,8 +52,8 @@ async function writeParserDebugLog(content: string): Promise<void> {
  * @returns Parsed entities, layers, and bounds
  */
 export async function parseDxfFile(filePath: string): Promise<ParsedDxf> {
-  // 1. Read file via Tauri
-  const content = await invoke<string>('read_dxf_file', { path: filePath });
+  // 1. Read file via active platform adapter
+  const content = await getAppPlatform().files.readTextFile(filePath);
 
   // 2. Parse with dxf-parser
   const parser = new DxfParser();

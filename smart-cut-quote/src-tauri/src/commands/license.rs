@@ -1,7 +1,8 @@
 use crate::license::{self, api, hardware, scheduler, storage, verify, LicenseConfig, LicenseState};
 
 #[tauri::command]
-pub fn license_state() -> LicenseState {
+pub async fn license_state() -> LicenseState {
+    let _ = license::guard::ensure_active_license().await;
     license::get_state()
 }
 
@@ -23,10 +24,14 @@ pub async fn license_activate(key: String) -> Result<LicenseState, String> {
         .await
         .map_err(|e| e.to_string())?;
     let claims = verify::verify_lease(&resp.lease, &fp).map_err(|e| e.to_string())?;
+    if claims.sub != normalized_key {
+        return Err("lease key mismatch".into());
+    }
     let now_ts = license::now_ts();
+    let effective_license_exp = claims.lic_exp.unwrap_or(resp.license_expires_at);
     let next_verify_due_at = std::cmp::min(
-        now_ts + license::configured_check_interval_seconds() as i64,
-        resp.expires_at,
+        now_ts.saturating_add(license::configured_check_interval_seconds() as i64),
+        claims.exp,
     );
 
     let cache = storage::LicenseCache {
@@ -34,8 +39,8 @@ pub async fn license_activate(key: String) -> Result<LicenseState, String> {
         lease: resp.lease,
         fingerprint: fp,
         plan: claims.plan.clone(),
-        lease_exp_ts: resp.expires_at,
-        license_exp_ts: resp.license_expires_at,
+        lease_exp_ts: claims.exp,
+        license_exp_ts: effective_license_exp,
         last_verified_at: now_ts,
         server_time_at_verify: resp.server_time,
         local_time_at_verify: now_ts,
@@ -47,23 +52,40 @@ pub async fn license_activate(key: String) -> Result<LicenseState, String> {
     let state = LicenseState::Active {
         license_key: normalized_key,
         plan: claims.plan,
-        lease_exp: resp.expires_at,
-        license_exp: resp.license_expires_at,
+        lease_exp: claims.exp,
+        license_exp: effective_license_exp,
         next_verify_due_at,
     };
     license::set_state(state.clone());
+    scheduler::mark_startup_checked().await;
     Ok(state)
 }
 
 #[tauri::command]
 pub async fn license_recheck() -> Result<LicenseState, String> {
-    scheduler::recheck_cached_license().await.map_err(|e| e.to_string())
+    let state = scheduler::recheck_cached_license()
+        .await
+        .map_err(|e| e.to_string())?;
+    scheduler::mark_startup_checked().await;
+    Ok(state)
 }
 
 #[tauri::command]
-pub fn license_deactivate() -> Result<LicenseState, String> {
+pub async fn license_deactivate() -> Result<LicenseState, String> {
+    if let Ok(Some(cache)) = storage::read_cache() {
+        let current_fp = hardware::fingerprint().ok();
+        let legacy_fp = hardware::legacy_fingerprint().ok();
+        let matches_local = current_fp.as_deref() == Some(cache.fingerprint.as_str())
+            || legacy_fp.as_deref() == Some(cache.fingerprint.as_str());
+        if matches_local && !cache.lease.trim().is_empty() {
+            // Best-effort server slot release (`POST /deactivate`); even if offline,
+            // local cache is still cleared so user can deactivate locally.
+            let _ = api::deactivate(&cache.key, &cache.fingerprint, &cache.lease).await;
+        }
+    }
     storage::clear_cache().map_err(|e| e.to_string())?;
     let state = LicenseState::NotActivated;
     license::set_state(state.clone());
+    scheduler::mark_startup_checked().await;
     Ok(state)
 }

@@ -31,6 +31,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import CategoryIcon from '@mui/icons-material/Category';
 import ContentCutIcon from '@mui/icons-material/ContentCut';
+import StraightenIcon from '@mui/icons-material/Straighten';
 import { useQuoteStore } from '../../stores/quoteStore';
 import {
   buildEditCostState,
@@ -40,6 +41,7 @@ import {
 } from '../../services/editCostService';
 import { EditCostState } from '../../types/quote';
 import { formatCurrency } from '../../lib/formatCurrency';
+import { useWebGuestMode } from '../../services/webGuestMode';
 
 interface EditCostPanelProps {
   open: boolean;
@@ -51,6 +53,7 @@ const categoryColors: Record<string, 'info' | 'warning' | 'success' | 'default' 
   material: 'info',
   cutting: 'warning',
   piercing: 'secondary',
+  bending: 'secondary',
   operation: 'success',
   setup: 'primary',
   custom: 'default',
@@ -60,26 +63,28 @@ const categoryLabels: Record<string, string> = {
   material: 'Vật liệu',
   cutting: 'Gia công',
   piercing: 'Đâm',
+  bending: 'Công chấn',
   operation: 'Công đoạn',
   setup: 'Setup',
   custom: 'Khác',
 };
 
 export default function EditCostPanel({ open, onClose, onApply }: EditCostPanelProps) {
+  const guestRestricted = useWebGuestMode() !== 'none';
   const files = useQuoteStore((s) => s.files);
   const materialCostsByType = useQuoteStore((s) => s.materialCostsByType);
   const [editState, setEditState] = useState<EditCostState | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // Build initial state when dialog opens
+  // Build initial state when dialog opens (never in Web Guest / PendingZalo mode)
   useEffect(() => {
-    if (open && files.length > 0) {
+    if (!guestRestricted && open && files.length > 0) {
       setLoading(true);
       buildEditCostState(files, materialCostsByType)
         .then(setEditState)
         .finally(() => setLoading(false));
     }
-  }, [open, files, materialCostsByType]);
+  }, [guestRestricted, open, files, materialCostsByType]);
 
   // Handle markup change on a line item
   const handleItemMarkupChange = useCallback(
@@ -123,9 +128,19 @@ export default function EditCostPanel({ open, onClose, onApply }: EditCostPanelP
     return 'error';
   };
 
+  if (guestRestricted) {
+    return null;
+  }
+
   if (!editState) {
     return (
-      <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+      <Dialog
+        open={open}
+        onClose={onClose}
+        maxWidth="md"
+        fullWidth
+        slotProps={{ paper: { 'data-testid': 'edit-cost-dialog' } as Record<string, unknown> }}
+      >
         <DialogTitle>Edit Cost Breakdown</DialogTitle>
         <DialogContent>
           <Typography>{loading ? 'Loading...' : 'No cost data available. Run nesting & calculate cost first.'}</Typography>
@@ -138,7 +153,13 @@ export default function EditCostPanel({ open, onClose, onApply }: EditCostPanelP
   }
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="md"
+      fullWidth
+      slotProps={{ paper: { 'data-testid': 'edit-cost-dialog' } as Record<string, unknown> }}
+    >
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
         <Typography variant="h6" component="span">
           Edit Cost Breakdown
@@ -200,21 +221,29 @@ export default function EditCostPanel({ open, onClose, onApply }: EditCostPanelP
                 </Typography>
               </Box>
             </AccordionSummary>
-            <AccordionDetails sx={{ p: 1 }}>
-              <Table size="small">
+            <AccordionDetails sx={{ p: 1, overflowX: 'auto' }}>
+              <Table size="small" sx={{ minWidth: 520 }}>
                 <TableBody>
                   {group.items.map((item) => (
                     <TableRow key={item.id} hover>
-                      <TableCell sx={{ width: 80, pr: 0 }}>
+                      <TableCell sx={{ width: 92, pr: 0 }}>
                         <Chip
                           label={categoryLabels[item.category] || item.category}
                           size="small"
                           color={categoryColors[item.category] || 'default'}
-                          icon={item.category === 'material' ? <CategoryIcon /> : <ContentCutIcon />}
+                          icon={
+                            item.category === 'material' ? (
+                              <CategoryIcon />
+                            ) : item.category === 'bending' ? (
+                              <StraightenIcon />
+                            ) : (
+                              <ContentCutIcon />
+                            )
+                          }
                           sx={{ minWidth: 70 }}
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell sx={{ maxWidth: { xs: 140, sm: 190, md: 280 } }}>
                         <Typography variant="body2" noWrap title={item.label}>
                           {item.label}
                         </Typography>
@@ -287,6 +316,31 @@ export default function EditCostPanel({ open, onClose, onApply }: EditCostPanelP
                 <Typography variant="body2">{formatCurrency(editState.totalFabricationCost)}</Typography>
               </TableCell>
             </TableRow>
+            {(() => {
+              const totalBend = editState.groups.reduce(
+                (sum, g) =>
+                  sum +
+                  g.items
+                    .filter((i) => i.category === 'bending')
+                    .reduce((s, i) => s + i.adjustedCost, 0),
+                0
+              );
+              if (totalBend <= 0) return null;
+              return (
+                <TableRow>
+                  <TableCell sx={{ pl: 3 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      ↳ Trong đó công chấn:
+                    </Typography>
+                  </TableCell>
+                  <TableCell align="right">
+                    <Typography variant="caption" color="secondary.main" fontWeight="bold">
+                      {formatCurrency(totalBend)}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              );
+            })()}
             <TableRow>
               <TableCell>
                 <Typography variant="subtitle1" fontWeight="bold">

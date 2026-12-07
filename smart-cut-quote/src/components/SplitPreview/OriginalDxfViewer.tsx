@@ -1,12 +1,12 @@
 /**
- * Original DXF Viewer Component
+ * Original DXF Viewer Component (Light Engineering Studio)
  *
- * Renders the original DXF with all parts and text entities.
- * Highlights the selected part with a different color.
- * Supports pan/zoom for navigation.
+ * Renders the original DXF with all parts, decoded text entities, leader callouts,
+ * and excluded drawing frames/BOM grids. Highlights single or deduplicated multi-instance
+ * parts reliably across both raw handles and `handle-` prefixed IDs.
  */
 
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { Box, IconButton, Tooltip, Typography } from '@mui/material';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import ZoomInIcon from '@mui/icons-material/ZoomIn';
@@ -15,14 +15,18 @@ import type {
   OriginalDxfData,
   DxfEntity,
   DxfTextEntity,
+  CadLeaderCallout,
 } from '../../lib/dxf-converter/types';
 
-interface OriginalDxfViewerProps {
+export interface OriginalDxfViewerProps {
   /** Original DXF data */
   originalData: OriginalDxfData;
 
-  /** Part ID to highlight */
+  /** Part detection ID to highlight (single-part mode) */
   highlightedPartId: number | null;
+
+  /** Optional explicit entity IDs to highlight (supports multi-instance deduplicated groups!) */
+  highlightedEntityIds?: string[];
 
   /** Highlight color */
   highlightColor?: string;
@@ -33,7 +37,7 @@ interface OriginalDxfViewerProps {
   /** Text color */
   textColor?: string;
 
-  /** Background color */
+  /** Background color (Light Engineering Studio default) */
   backgroundColor?: string;
 }
 
@@ -43,46 +47,80 @@ interface ViewportTransform {
   offsetY: number;
 }
 
+/**
+ * Match entity handle/id against highlight set robustly (handles both `"A1"` and `"handle-A1"`).
+ */
+export function isEntityHighlighted(
+  entity: DxfEntity,
+  entityIndex: number,
+  highlightSet: Set<string>,
+): boolean {
+  if (highlightSet.size === 0) return false;
+  const rawHandle = entity.handle ? String(entity.handle) : '';
+  if (rawHandle) {
+    if (highlightSet.has(rawHandle)) return true;
+    if (highlightSet.has(`handle-${rawHandle}`)) return true;
+    if (rawHandle.startsWith('handle-') && highlightSet.has(rawHandle.slice(7))) return true;
+  }
+  const typePrefix = `${entity.type}-${entityIndex}`;
+  if (highlightSet.has(typePrefix)) return true;
+  if (highlightSet.has(String(entityIndex))) return true;
+  return false;
+}
+
+function drawDotGrid(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const step = 22;
+  ctx.fillStyle = '#cbd5e1';
+  for (let x = step; x < width; x += step) {
+    for (let y = step; y < height; y += step) {
+      ctx.fillRect(x, y, 1.2, 1.2);
+    }
+  }
+}
+
 export default function OriginalDxfViewer({
   originalData,
   highlightedPartId,
-  highlightColor = '#2196F3',
+  highlightedEntityIds: explicitHighlightedIds,
+  highlightColor = '#0284c7',
   showTextEntities = true,
-  textColor = '#E91E63',
-  backgroundColor = '#fafafa',
+  textColor = '#be123c',
+  backgroundColor = '#f8fafc',
 }: OriginalDxfViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Pan/Zoom state
   const [transform, setTransform] = useState<ViewportTransform>({
     scale: 1,
     offsetX: 0,
     offsetY: 0,
   });
 
-  // Drag state
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const transformStartRef = useRef({ offsetX: 0, offsetY: 0 });
 
-  // Get highlighted entity IDs
-  const highlightedEntityIds =
-    highlightedPartId !== null
-      ? originalData.partEntityMapping.get(highlightedPartId) || []
-      : [];
-  const highlightSet = new Set(highlightedEntityIds);
+  // Build normalized highlight lookup set supporting both raw handles and `handle-` prefixes
+  const highlightSet = useMemo(() => {
+    const ids =
+      explicitHighlightedIds && explicitHighlightedIds.length > 0
+        ? explicitHighlightedIds
+        : highlightedPartId !== null
+          ? originalData.partEntityMapping.get(highlightedPartId) || []
+          : [];
+    const set = new Set<string>();
+    for (const rawId of ids) {
+      if (!rawId) continue;
+      set.add(rawId);
+      if (rawId.startsWith('handle-')) {
+        set.add(rawId.slice(7));
+      } else {
+        set.add(`handle-${rawId}`);
+      }
+    }
+    return set;
+  }, [explicitHighlightedIds, highlightedPartId, originalData.partEntityMapping]);
 
-  // Debug logging for mismatch issue
-  console.log('🔍 OriginalDxfViewer debug:', {
-    highlightedPartId,
-    partEntityMappingKeys: Array.from(originalData.partEntityMapping.keys()),
-    highlightedEntityIds,
-    totalEntities: originalData.entities.length,
-    entitiesWithHandles: originalData.entities.filter(e => e.handle).map(e => e.handle),
-  });
-
-  // Render function
   const render = useCallback(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -91,31 +129,45 @@ export default function OriginalDxfViewer({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Set canvas size from container
     const rect = container.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+    const targetW = Math.min(2048, Math.floor(rect.width));
+    const targetH = Math.min(2048, Math.floor(rect.height));
+    if (targetW <= 0 || targetH <= 0) return;
 
-    canvas.width = rect.width;
-    canvas.height = rect.height;
+    if (canvas.width !== targetW) canvas.width = targetW;
+    if (canvas.height !== targetH) canvas.height = targetH;
 
-    // Clear canvas
+    // Light Engineering Studio canvas + subtle dot grid
     ctx.fillStyle = backgroundColor;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawDotGrid(ctx, canvas.width, canvas.height);
 
     if (!originalData.entities || originalData.entities.length === 0) {
       return;
     }
 
-    // Calculate transform to fit
-    const bbox = originalData.boundingBox;
-    const dxfWidth = bbox.maxX - bbox.minX;
-    const dxfHeight = bbox.maxY - bbox.minY;
+    // Compute combined bounding box including excluded frames & text annotations
+    let minX = originalData.boundingBox.minX;
+    let maxX = originalData.boundingBox.maxX;
+    let minY = originalData.boundingBox.minY;
+    let maxY = originalData.boundingBox.maxY;
 
-    if (dxfWidth === 0 || dxfHeight === 0) return;
+    if (originalData.excludedPolygons) {
+      for (const ex of originalData.excludedPolygons) {
+        minX = Math.min(minX, ex.boundingBox.minX);
+        maxX = Math.max(maxX, ex.boundingBox.maxX);
+        minY = Math.min(minY, ex.boundingBox.minY);
+        maxY = Math.max(maxY, ex.boundingBox.maxY);
+      }
+    }
 
-    const padding = 40;
-    const availableWidth = canvas.width - padding * 2;
-    const availableHeight = canvas.height - padding * 2;
+    const dxfWidth = maxX - minX;
+    const dxfHeight = maxY - minY;
+    if (dxfWidth <= 0 || dxfHeight <= 0) return;
+
+    const padding = 36;
+    const availableWidth = Math.max(40, canvas.width - padding * 2);
+    const availableHeight = Math.max(40, canvas.height - padding * 2);
 
     const scaleX = availableWidth / dxfWidth;
     const scaleY = availableHeight / dxfHeight;
@@ -125,42 +177,69 @@ export default function OriginalDxfViewer({
     const centerX = canvas.width / 2 + transform.offsetX;
     const centerY = canvas.height / 2 + transform.offsetY;
 
-    // Transform function: DXF coords → Canvas coords
     const toCanvas = (x: number, y: number) => ({
-      x: centerX + (x - (bbox.minX + dxfWidth / 2)) * finalScale,
-      y: centerY - (y - (bbox.minY + dxfHeight / 2)) * finalScale, // Flip Y
+      x: centerX + (x - (minX + dxfWidth / 2)) * finalScale,
+      y: centerY - (y - (minY + dxfHeight / 2)) * finalScale,
     });
 
-    // Draw all entities (non-highlighted first, then highlighted on top)
+    // 1. Draw excluded drawing frames / BOM grids first as subtle dashed slate outlines
+    if (originalData.excludedPolygons && originalData.excludedPolygons.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 4]);
+      for (const ex of originalData.excludedPolygons) {
+        if (!ex.exterior || ex.exterior.length < 2) continue;
+        ctx.beginPath();
+        const first = toCanvas(ex.exterior[0][0], ex.exterior[0][1]);
+        ctx.moveTo(first.x, first.y);
+        for (let i = 1; i < ex.exterior.length; i++) {
+          const p = toCanvas(ex.exterior[i][0], ex.exterior[i][1]);
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 2. Partition entities into non-highlighted and highlighted
     const nonHighlighted: DxfEntity[] = [];
     const highlighted: DxfEntity[] = [];
 
-    for (const entity of originalData.entities) {
-      const entityId = entity.handle || '';
-      if (highlightSet.has(entityId)) {
+    originalData.entities.forEach((entity, idx) => {
+      if (isEntityHighlighted(entity, idx, highlightSet)) {
         highlighted.push(entity);
       } else {
         nonHighlighted.push(entity);
       }
-    }
+    });
 
-    // Draw non-highlighted entities
+    // 3. Draw non-highlighted entities (crisp dark slate on light studio canvas)
     for (const entity of nonHighlighted) {
-      ctx.strokeStyle = '#666666';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.1;
       ctx.fillStyle = 'transparent';
       drawEntity(ctx, entity, toCanvas, finalScale, false);
     }
 
-    // Draw highlighted entities on top
+    // 4. Draw highlighted entities on top
     for (const entity of highlighted) {
       ctx.strokeStyle = highlightColor;
-      ctx.lineWidth = 2;
-      ctx.fillStyle = `${highlightColor}30`; // 30% opacity fill
+      ctx.lineWidth = 2.4;
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.16)';
       drawEntity(ctx, entity, toCanvas, finalScale, true);
     }
 
-    // Draw text entities
+    // 5. Draw MLEADER / LEADER arrows
+    if (showTextEntities && originalData.leaderCallouts) {
+      for (const leader of originalData.leaderCallouts) {
+        drawLeaderCallout(ctx, leader, toCanvas);
+      }
+    }
+
+    // 6. Draw decoded text entities on top
     if (showTextEntities && originalData.textEntities) {
       for (const textEntity of originalData.textEntities) {
         drawTextEntity(ctx, textEntity, toCanvas, finalScale, textColor);
@@ -176,49 +255,50 @@ export default function OriginalDxfViewer({
     backgroundColor,
   ]);
 
-  // Re-render on changes
   useEffect(() => {
     render();
   }, [render]);
 
-  // Handle resize
   useEffect(() => {
-    const handleResize = () => render();
-    window.addEventListener('resize', handleResize);
-
-    // Also observe container resize
-    const resizeObserver = new ResizeObserver(handleResize);
-    if (containerRef.current) {
+    let rafId: number | null = null;
+    const scheduleRender = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        render();
+      });
+    };
+    window.addEventListener('resize', scheduleRender);
+    let resizeObserver: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      resizeObserver = new ResizeObserver(scheduleRender);
       resizeObserver.observe(containerRef.current);
     }
-
     return () => {
-      window.removeEventListener('resize', handleResize);
-      resizeObserver.disconnect();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', scheduleRender);
+      resizeObserver?.disconnect();
     };
   }, [render]);
 
-  // Mouse wheel zoom
   const handleWheel = useCallback((e: React.WheelEvent) => {
     e.preventDefault();
     const delta = e.deltaY > 0 ? 0.9 : 1.1;
     setTransform((prev) => ({
       ...prev,
-      scale: Math.max(0.1, Math.min(10, prev.scale * delta)),
+      scale: Math.max(0.15, Math.min(12, prev.scale * delta)),
     }));
   }, []);
 
-  // Mouse drag pan - start
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       setIsDragging(true);
       dragStartRef.current = { x: e.clientX, y: e.clientY };
       transformStartRef.current = { offsetX: transform.offsetX, offsetY: transform.offsetY };
     },
-    [transform.offsetX, transform.offsetY]
+    [transform.offsetX, transform.offsetY],
   );
 
-  // Mouse drag pan - move
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
       if (!isDragging) return;
@@ -230,34 +310,32 @@ export default function OriginalDxfViewer({
         offsetY: transformStartRef.current.offsetY + deltaY,
       }));
     },
-    [isDragging]
+    [isDragging],
   );
 
-  // Mouse drag pan - end
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
   }, []);
 
-  // Reset view
   const handleReset = useCallback(() => {
     setTransform({ scale: 1, offsetX: 0, offsetY: 0 });
   }, []);
 
-  // Zoom in
   const handleZoomIn = useCallback(() => {
     setTransform((prev) => ({
       ...prev,
-      scale: Math.min(10, prev.scale * 1.2),
+      scale: Math.min(12, prev.scale * 1.2),
     }));
   }, []);
 
-  // Zoom out
   const handleZoomOut = useCallback(() => {
     setTransform((prev) => ({
       ...prev,
-      scale: Math.max(0.1, prev.scale * 0.8),
+      scale: Math.max(0.15, prev.scale * 0.8),
     }));
   }, []);
+
+  const excludedCount = originalData.excludedPolygons?.length || 0;
 
   return (
     <Box
@@ -280,12 +358,15 @@ export default function OriginalDxfViewer({
         style={{
           cursor: isDragging ? 'grabbing' : 'grab',
           display: 'block',
+          position: 'absolute',
+          top: 0,
+          left: 0,
           width: '100%',
           height: '100%',
         }}
       />
 
-      {/* Controls */}
+      {/* Frosted Light Studio HUD Controls */}
       <Box
         sx={{
           position: 'absolute',
@@ -294,8 +375,11 @@ export default function OriginalDxfViewer({
           display: 'flex',
           gap: 0.5,
           backgroundColor: 'rgba(255, 255, 255, 0.9)',
-          borderRadius: 1,
+          backdropFilter: 'blur(6px)',
+          border: '1px solid #e2e8f0',
+          borderRadius: 1.5,
           padding: 0.5,
+          boxShadow: '0 2px 6px rgba(15, 23, 42, 0.06)',
         }}
       >
         <Tooltip title="Reset View">
@@ -321,51 +405,77 @@ export default function OriginalDxfViewer({
           position: 'absolute',
           bottom: 8,
           left: 8,
+          maxWidth: 'calc(100% - 72px)',
           display: 'flex',
-          gap: 2,
-          backgroundColor: 'rgba(255, 255, 255, 0.9)',
-          padding: '4px 8px',
-          borderRadius: 1,
-          fontSize: '12px',
+          flexWrap: 'wrap',
+          columnGap: 1.25,
+          rowGap: 0.25,
+          backgroundColor: 'rgba(255, 255, 255, 0.92)',
+          backdropFilter: 'blur(6px)',
+          border: '1px solid #e2e8f0',
+          padding: '3px 8px',
+          borderRadius: 1.5,
+          fontSize: '11px',
+          boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)',
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <Box
             sx={{
-              width: 12,
-              height: 12,
+              width: 11,
+              height: 11,
               backgroundColor: highlightColor,
               borderRadius: '2px',
             }}
           />
-          <Typography variant="caption">Selected Part</Typography>
+          <Typography variant="caption" sx={{ color: '#0f172a', fontWeight: 500 }}>
+            Selected Part
+          </Typography>
         </Box>
         {showTextEntities && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
             <Box
               sx={{
-                width: 12,
-                height: 12,
+                width: 11,
+                height: 11,
                 backgroundColor: textColor,
                 borderRadius: '2px',
               }}
             />
-            <Typography variant="caption">Text/Annotations</Typography>
+            <Typography variant="caption" sx={{ color: '#0f172a', fontWeight: 500 }}>
+              CAD Notes ({originalData.textEntities?.length || 0})
+            </Typography>
+          </Box>
+        )}
+        {excludedCount > 0 && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <Box
+              sx={{
+                width: 12,
+                height: 0,
+                borderTop: '2px dashed #94a3b8',
+              }}
+            />
+            <Typography variant="caption" sx={{ color: '#64748b' }}>
+              Frame/BOM ({excludedCount})
+            </Typography>
           </Box>
         )}
       </Box>
 
-      {/* Zoom level indicator */}
+      {/* Zoom indicator */}
       <Box
         sx={{
           position: 'absolute',
           bottom: 8,
           right: 8,
-          backgroundColor: 'rgba(255, 255, 255, 0.9)',
-          padding: '2px 6px',
-          borderRadius: 1,
+          backgroundColor: 'rgba(255, 255, 255, 0.92)',
+          border: '1px solid #e2e8f0',
+          padding: '2px 8px',
+          borderRadius: 1.5,
           fontSize: '11px',
-          color: '#666',
+          fontWeight: 600,
+          color: '#475569',
         }}
       >
         {(transform.scale * 100).toFixed(0)}%
@@ -374,15 +484,45 @@ export default function OriginalDxfViewer({
   );
 }
 
-/**
- * Draw a DXF entity on canvas
- */
+function drawLeaderCallout(
+  ctx: CanvasRenderingContext2D,
+  leader: CadLeaderCallout,
+  toCanvas: (x: number, y: number) => { x: number; y: number },
+) {
+  const tip = toCanvas(leader.arrowTip.x, leader.arrowTip.y);
+  const tail = toCanvas(leader.tailPoint.x, leader.tailPoint.y);
+
+  ctx.save();
+  ctx.strokeStyle = '#0369a1';
+  ctx.lineWidth = 1.25;
+  ctx.setLineDash([3, 2]);
+  ctx.beginPath();
+  ctx.moveTo(tail.x, tail.y);
+  if (leader.vertices && leader.vertices.length >= 2) {
+    for (let i = leader.vertices.length - 1; i >= 0; i--) {
+      const p = toCanvas(leader.vertices[i].x, leader.vertices[i].y);
+      ctx.lineTo(p.x, p.y);
+    }
+  } else {
+    ctx.lineTo(tip.x, tip.y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Crisp arrowhead dot at target tip
+  ctx.fillStyle = '#0369a1';
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawEntity(
   ctx: CanvasRenderingContext2D,
   entity: DxfEntity,
   toCanvas: (x: number, y: number) => { x: number; y: number },
   scale: number,
-  isHighlighted: boolean
+  isHighlighted: boolean,
 ) {
   ctx.beginPath();
 
@@ -411,12 +551,8 @@ function drawEntity(
       if (entity.center && entity.radius) {
         const center = toCanvas(entity.center.x, entity.center.y);
         const scaledRadius = entity.radius * scale;
-
-        // dxf-parser already provides angles in radians
-        // Negate for canvas Y-flip
         const startAngle = -entity.startAngle;
         const endAngle = -entity.endAngle;
-
         ctx.arc(center.x, center.y, scaledRadius, startAngle, endAngle, true);
       }
       break;
@@ -430,8 +566,6 @@ function drawEntity(
         for (let i = 1; i < entity.vertices.length; i++) {
           const vertex = entity.vertices[i];
           const prevVertex = entity.vertices[i - 1];
-
-          // Handle bulge (arc segment)
           if (prevVertex.bulge && prevVertex.bulge !== 0) {
             drawBulgeSegment(ctx, prevVertex, vertex, prevVertex.bulge, toCanvas, scale);
           } else {
@@ -440,12 +574,10 @@ function drawEntity(
           }
         }
 
-        // Close if shape flag is set
         const isClosed = entity.shape || entity.closed;
         if (isClosed) {
           const lastVertex = entity.vertices[entity.vertices.length - 1];
           const firstVertex = entity.vertices[0];
-
           if (lastVertex.bulge && lastVertex.bulge !== 0) {
             drawBulgeSegment(ctx, lastVertex, firstVertex, lastVertex.bulge, toCanvas, scale);
           }
@@ -461,17 +593,10 @@ function drawEntity(
       if (entity.center && entity.majorAxisEndPoint) {
         const center = toCanvas(entity.center.x, entity.center.y);
         const majorRadius =
-          Math.sqrt(
-            entity.majorAxisEndPoint.x ** 2 + entity.majorAxisEndPoint.y ** 2
-          ) * scale;
-        // axisRatio comes from dxf-parser but isn't in our type definitions
-        const axisRatio = (entity as unknown as { axisRatio?: number }).axisRatio ?? 1;
+          Math.hypot(entity.majorAxisEndPoint.x, entity.majorAxisEndPoint.y) * scale;
+        const axisRatio = entity.axisRatio ?? 1;
         const minorRadius = majorRadius * axisRatio;
-        const rotation = Math.atan2(
-          entity.majorAxisEndPoint.y,
-          entity.majorAxisEndPoint.x
-        );
-
+        const rotation = Math.atan2(entity.majorAxisEndPoint.y, entity.majorAxisEndPoint.x);
         ctx.ellipse(center.x, center.y, majorRadius, minorRadius, -rotation, 0, Math.PI * 2);
         if (isHighlighted) {
           ctx.fill();
@@ -479,29 +604,22 @@ function drawEntity(
       }
       break;
 
-    case 'SPLINE':
-      // Use fit points or control points
+    case 'SPLINE': {
       const points = entity.fitPoints || entity.controlPoints;
       if (points && points.length > 1) {
         const first = toCanvas(points[0].x, points[0].y);
         ctx.moveTo(first.x, first.y);
-
         if (points.length === 2) {
           const p = toCanvas(points[1].x, points[1].y);
           ctx.lineTo(p.x, p.y);
         } else {
-          // Approximate spline with quadratic curves
           for (let i = 0; i < points.length - 2; i++) {
             const p1 = points[i + 1];
             const p2 = points[i + 2];
-
             const cp = toCanvas(p1.x, p1.y);
             const end = toCanvas((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
-
             ctx.quadraticCurveTo(cp.x, cp.y, end.x, end.y);
           }
-
-          // Final segment
           const last = points[points.length - 1];
           const secondLast = points[points.length - 2];
           const cp = toCanvas(secondLast.x, secondLast.y);
@@ -510,100 +628,81 @@ function drawEntity(
         }
       }
       break;
+    }
   }
 
   ctx.stroke();
 }
 
-/**
- * Draw bulge (arc) segment between two polyline vertices
- */
 function drawBulgeSegment(
   ctx: CanvasRenderingContext2D,
   v0: { x: number; y: number; bulge?: number },
   v1: { x: number; y: number },
   bulge: number,
   toCanvas: (x: number, y: number) => { x: number; y: number },
-  scale: number
+  scale: number,
 ) {
-  // Calculate arc parameters from bulge
   const angle = Math.atan(bulge) * 4;
   const dx = v1.x - v0.x;
   const dy = v1.y - v0.y;
-  const dist = Math.sqrt(dx * dx + dy * dy);
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-6 || Math.abs(Math.sin(angle / 2)) < 1e-6) {
+    const p = toCanvas(v1.x, v1.y);
+    ctx.lineTo(p.x, p.y);
+    return;
+  }
   const radius = Math.abs(dist / (2 * Math.sin(angle / 2)));
-
-  // Calculate center
   const centerAngle = Math.atan2(dy, dx) + (Math.PI / 2 - angle / 2);
   const cx = v0.x + radius * Math.cos(centerAngle);
   const cy = v0.y + radius * Math.sin(centerAngle);
-
-  // Transform to canvas coordinates
   const center = toCanvas(cx, cy);
   const scaledRadius = radius * scale;
-
-  // Calculate angles
   const startAngle = Math.atan2(v0.y - cy, v0.x - cx);
   const endAngle = Math.atan2(v1.y - cy, v1.x - cx);
-
-  // Draw arc (counterclockwise if bulge > 0)
-  ctx.arc(center.x, center.y, scaledRadius, -startAngle, -endAngle, bulge < 0);
+  ctx.arc(center.x, center.y, scaledRadius, -startAngle, -endAngle, bulge > 0);
 }
 
-/**
- * Draw a text entity on canvas
- */
 function drawTextEntity(
   ctx: CanvasRenderingContext2D,
   textEntity: DxfTextEntity,
   toCanvas: (x: number, y: number) => { x: number; y: number },
   scale: number,
-  textColor: string
+  textColor: string,
 ) {
   const pos = toCanvas(textEntity.position.x, textEntity.position.y);
+  const lines = (textEntity.content || '').split('\n').filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return;
 
   ctx.save();
   ctx.translate(pos.x, pos.y);
 
-  // Apply rotation (negative because Y is flipped)
   if (textEntity.rotation) {
-    ctx.rotate((textEntity.rotation * Math.PI) / 180);
+    ctx.rotate((-textEntity.rotation * Math.PI) / 180);
   }
 
-  // Calculate font size (minimum 10px for readability)
-  const fontSize = Math.max(10, textEntity.height * scale * 0.8);
-  ctx.font = `${fontSize}px Arial`;
+  const fontSize = Math.max(10, Math.min(18, textEntity.height * scale * 0.85));
+  ctx.font = `600 ${fontSize}px system-ui, -apple-system, Arial, sans-serif`;
 
-  // Draw background for readability
-  const metrics = ctx.measureText(textEntity.content);
-  const textHeight = fontSize;
-  const padding = 2;
+  const lineHeight = fontSize * 1.25;
+  const maxWidth = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  const totalHeight = lines.length * lineHeight;
+  const padX = 4;
+  const padY = 2;
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.fillRect(
-    -padding,
-    -textHeight - padding,
-    metrics.width + padding * 2,
-    textHeight + padding * 2
-  );
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.strokeStyle = 'rgba(190, 18, 60, 0.25)';
+  ctx.lineWidth = 1;
+  ctx.fillRect(-padX, -totalHeight - padY, maxWidth + padX * 2, totalHeight + padY * 2);
+  ctx.strokeRect(-padX, -totalHeight - padY, maxWidth + padX * 2, totalHeight + padY * 2);
 
-  // Draw text
   ctx.fillStyle = textColor;
   ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'left';
 
-  // Apply horizontal alignment
-  switch (textEntity.hAlign) {
-    case 'center':
-      ctx.textAlign = 'center';
-      break;
-    case 'right':
-      ctx.textAlign = 'right';
-      break;
-    default:
-      ctx.textAlign = 'left';
-  }
-
-  ctx.fillText(textEntity.content, 0, 0);
+  lines.forEach((line, idx) => {
+    const y = -totalHeight + (idx + 1) * lineHeight;
+    ctx.fillText(line, 0, y);
+  });
 
   ctx.restore();
 }

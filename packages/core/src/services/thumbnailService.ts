@@ -5,6 +5,7 @@
 
 import { getFileService } from '../platform';
 import DxfParser from 'dxf-parser';
+import { getArcExtremaPoints } from '../lib/dxf-converter/contourBuilder';
 
 interface Bounds {
   minX: number;
@@ -121,12 +122,13 @@ function calculateBounds(entities: any[]): Bounds {
         break;
 
       case 'ARC':
-        if (entity.center && entity.radius) {
-          // Simplified: use full circle bounds
-          minX = Math.min(minX, entity.center.x - entity.radius);
-          maxX = Math.max(maxX, entity.center.x + entity.radius);
-          minY = Math.min(minY, entity.center.y - entity.radius);
-          maxY = Math.max(maxY, entity.center.y + entity.radius);
+        if (entity.center && entity.radius && entity.startAngle !== undefined && entity.endAngle !== undefined) {
+          for (const pt of getArcExtremaPoints(entity)) {
+            minX = Math.min(minX, pt.x);
+            maxX = Math.max(maxX, pt.x);
+            minY = Math.min(minY, pt.y);
+            maxY = Math.max(maxY, pt.y);
+          }
         }
         break;
 

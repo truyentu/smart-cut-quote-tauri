@@ -20,6 +20,7 @@ import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import { Client } from '../../types/quote';
 import { useQuoteStore } from '../../stores/quoteStore';
 import { useI18n } from '../../i18n';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import AddClientDialog from './AddClientDialog';
 import { getAllClients, createClient, ClientInput } from '../../services/database';
 
@@ -31,6 +32,7 @@ interface NewQuoteDialogProps {
 
 export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialogProps) {
   const { t } = useI18n();
+  const { isMobile } = useResponsiveLayout();
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [addClientOpen, setAddClientOpen] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
@@ -101,7 +103,7 @@ export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialog
 
   return (
     <>
-      <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
+      <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth fullScreen={isMobile}>
         <DialogTitle>{t.newQuote.title}</DialogTitle>
         <DialogContent>
           <Box sx={{ pt: 2 }}>
@@ -169,11 +171,22 @@ export default function NewQuoteDialog({ open, onClose, onNext }: NewQuoteDialog
             )}
           </Box>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={handleClose} color="inherit">
+        <DialogActions
+          sx={{
+            px: isMobile ? 2 : 3,
+            pb: isMobile ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : 2,
+          }}
+        >
+          <Button onClick={handleClose} color="inherit" sx={isMobile ? { minHeight: 42 } : undefined}>
             {t.newQuote.cancel}
           </Button>
-          <Button onClick={handleNext} variant="contained" color="primary" disabled={!selectedClient}>
+          <Button
+            onClick={handleNext}
+            variant="contained"
+            color="primary"
+            disabled={!selectedClient}
+            sx={isMobile ? { minHeight: 42 } : undefined}
+          >
             {t.newQuote.next}
           </Button>
         </DialogActions>

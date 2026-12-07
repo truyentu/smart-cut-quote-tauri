@@ -28,6 +28,7 @@ import CompanyTab from '../components/Settings/CompanyTab';
 
 import { getDatabase } from '../services/database';
 import { useI18n } from '../i18n';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -61,6 +62,7 @@ function a11yProps(index: number) {
 
 export default function Settings() {
   const { t } = useI18n();
+  const { isMobile } = useResponsiveLayout();
   const [tabValue, setTabValue] = useState(0);
   const [dbReady, setDbReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,21 +117,40 @@ export default function Settings() {
   return (
     <Box sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* Header */}
-      <Box sx={{ p: { xs: 1.5, xl: 2 }, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
-        <Typography variant="h5" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <SettingsIcon />
-          {t.settings.title}
-        </Typography>
-      </Box>
+      {!isMobile && (
+        <Box sx={{ p: { xs: 1.5, xl: 2 }, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
+          <Typography variant="h5" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <SettingsIcon />
+            {t.settings.title}
+          </Typography>
+        </Box>
+      )}
 
       {/* Tabs */}
-      <Paper sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
+      <Paper sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }} elevation={isMobile ? 0 : 1}>
         <Tabs
           value={tabValue}
           onChange={handleTabChange}
           aria-label="settings tabs"
           variant="scrollable"
           scrollButtons="auto"
+          allowScrollButtonsMobile
+          data-testid="settings-tabs"
+          sx={
+            isMobile
+              ? {
+                  minHeight: 44,
+                  '& .MuiTab-root': {
+                    minHeight: 44,
+                    py: 0.75,
+                    px: 1.25,
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    textTransform: 'none',
+                  },
+                }
+              : undefined
+          }
         >
           <Tab
             icon={<InventoryIcon />}
@@ -173,7 +194,7 @@ export default function Settings() {
           <MachineTab />
         </TabPanel>
         <TabPanel value={tabValue} index={2}>
-          <OperationsTab />
+          <OperationsTab onNavigateToPricing={() => setTabValue(3)} />
         </TabPanel>
         <TabPanel value={tabValue} index={3}>
           <PricingTab />

@@ -5,6 +5,7 @@
 
 import { query, execute } from './connection';
 import type { Quote, QuoteInput } from './types';
+import type { PaymentMethod, WorkshopStage } from '../types/reporting';
 import { createAutoTaskForQuote, deleteAutoTaskForQuote } from './taskRepository';
 import { getClientById } from './clientRepository';
 
@@ -123,6 +124,21 @@ export async function createQuote(input: QuoteInput): Promise<string> {
     ]
   );
 
+  if (input.status === 'sent') {
+    try {
+      let clientName = 'Client';
+      if (input.client_id) {
+        const client = await getClientById(input.client_id);
+        if (client) {
+          clientName = client.company_name || 'Client';
+        }
+      }
+      await createAutoTaskForQuote(id, quoteNumber, clientName);
+    } catch {
+      // Non-fatal if tasks table is unavailable in minimal test schemas
+    }
+  }
+
   return id;
 }
 
@@ -136,7 +152,9 @@ export async function updateQuote(id: string, input: Partial<QuoteInput>): Promi
   const fields: (keyof QuoteInput)[] = [
     'client_id', 'status', 'validity_days',
     'price_markup', 'material_markup', 'tax_rate', 'discount', 'hidden_discount',
-    'subtotal', 'total', 'notes', 'reference', 'data', 'created_by'
+    'subtotal', 'total', 'notes', 'reference', 'data', 'created_by',
+    'shop_stage', 'delivery_due_date', 'paid_amount', 'payment_method',
+    'payment_note', 'payment_due_date', 'extra_cost', 'extra_cost_note',
   ];
 
   for (const field of fields) {
@@ -169,24 +187,31 @@ export async function updateQuoteStatus(id: string, newStatus: string): Promise<
   }
 
   const oldStatus = quote.status;
-  console.log(`📊 Quote ${id}: oldStatus=${oldStatus}, newStatus=${newStatus}`);
 
-  // Reset production status when changing to 'sent' or 'rejected'
-  // Because if we resend or reject, the old production status is no longer valid
+  // Reset production & shop_stage when changing to 'sent' or 'rejected'
   if (newStatus === 'sent' || newStatus === 'rejected') {
-    console.log(`🔄 Resetting production status for quote ${id} (status changed to '${newStatus}')`);
     await execute(
       `UPDATE quotes
        SET status = ?,
            production_status = NULL,
            production_started_at = NULL,
            production_completed_at = NULL,
+           shop_stage = NULL,
+           updated_at = datetime('now')
+       WHERE id = ?`,
+      [newStatus, id]
+    );
+  } else if (newStatus === 'accepted') {
+    // Initialize shop_stage to 'waiting_cut' if not yet assigned
+    await execute(
+      `UPDATE quotes
+       SET status = ?,
+           shop_stage = COALESCE(shop_stage, 'waiting_cut'),
            updated_at = datetime('now')
        WHERE id = ?`,
       [newStatus, id]
     );
   } else {
-    // Normal status update without resetting production
     await execute(
       "UPDATE quotes SET status = ?, updated_at = datetime('now') WHERE id = ?",
       [newStatus, id]
@@ -196,24 +221,25 @@ export async function updateQuoteStatus(id: string, newStatus: string): Promise<
   // Auto-task logic:
   // 1. If changing TO 'sent' from any other status -> create auto task
   if (newStatus === 'sent' && oldStatus !== 'sent') {
-    console.log(`✅ Creating auto-task for quote ${id} (status changed to 'sent')`);
-    // Get client name
-    let clientName = 'Client';
+    let clientName = 'Khách hàng';
+    let clientPhone: string | undefined;
     if (quote.client_id) {
       const client = await getClientById(quote.client_id);
       if (client) {
-        clientName = client.company_name || 'Client';
+        clientName = client.company_name || 'Khách hàng';
+        clientPhone = client.phone || undefined;
       }
     }
 
-    await createAutoTaskForQuote(id, quote.quote_number, clientName);
+    await createAutoTaskForQuote(id, quote.quote_number, clientName, {
+      clientPhone,
+      quoteTotal: typeof quote.total === 'number' ? quote.total : undefined,
+    });
   }
 
   // 2. If changing FROM 'sent' to any other status -> delete auto task
   if (oldStatus === 'sent' && newStatus !== 'sent') {
-    console.log(`🗑️ Deleting auto-task for quote ${id} (status changed from 'sent' to '${newStatus}')`);
     await deleteAutoTaskForQuote(id);
-    console.log(`✅ Auto-task deleted for quote ${id}`);
   }
 }
 
@@ -325,7 +351,11 @@ export async function startProduction(quoteId: string): Promise<void> {
   const sql = `
     UPDATE quotes
     SET production_status = 'in_production',
-        production_started_at = datetime('now'),
+        shop_stage = CASE
+          WHEN shop_stage IS NULL OR shop_stage = 'waiting_cut' THEN 'laser_cut'
+          ELSE shop_stage
+        END,
+        production_started_at = COALESCE(production_started_at, datetime('now')),
         updated_at = datetime('now')
     WHERE id = ?
   `;
@@ -334,17 +364,135 @@ export async function startProduction(quoteId: string): Promise<void> {
 
 /**
  * Complete production for a quote
- * Sets production_status to 'completed' and records completion time
+ * Sets production_status to 'completed', shop_stage to 'delivered', and records completion time
  */
 export async function completeProduction(quoteId: string): Promise<void> {
   const sql = `
     UPDATE quotes
     SET production_status = 'completed',
+        shop_stage = 'delivered',
         production_completed_at = datetime('now'),
         updated_at = datetime('now')
     WHERE id = ?
   `;
   await execute(sql, [quoteId]);
+}
+
+/**
+ * Update explicit Mini-ERP workshop stage (1-click jump without blind cycling)
+ * Keeps legacy `production_status` synchronized for backward compatibility.
+ */
+export async function updateQuoteShopStage(
+  quoteId: string,
+  stage: WorkshopStage,
+): Promise<void> {
+  if (stage === 'delivered') {
+    await execute(
+      `UPDATE quotes
+       SET shop_stage = 'delivered',
+           production_status = 'completed',
+           production_started_at = COALESCE(production_started_at, datetime('now')),
+           production_completed_at = COALESCE(production_completed_at, datetime('now')),
+           updated_at = datetime('now')
+       WHERE id = ?`,
+      [quoteId],
+    );
+    return;
+  }
+
+  if (stage === 'waiting_cut') {
+    await execute(
+      `UPDATE quotes
+       SET shop_stage = 'waiting_cut',
+           production_status = NULL,
+           production_completed_at = NULL,
+           updated_at = datetime('now')
+       WHERE id = ?`,
+      [quoteId],
+    );
+    return;
+  }
+
+  // laser_cut | bending | outsource | ready_ship => in_production
+  await execute(
+    `UPDATE quotes
+     SET shop_stage = ?,
+         production_status = 'in_production',
+         production_started_at = COALESCE(production_started_at, datetime('now')),
+         production_completed_at = NULL,
+         updated_at = datetime('now')
+     WHERE id = ?`,
+    [stage, quoteId],
+  );
+}
+
+/**
+ * Update promised delivery date (YYYY-MM-DD or NULL to clear)
+ */
+export async function updateQuoteDeliveryDueDate(
+  quoteId: string,
+  deliveryDueDate: string | null,
+): Promise<void> {
+  await execute(
+    `UPDATE quotes
+     SET delivery_due_date = ?,
+         updated_at = datetime('now')
+     WHERE id = ?`,
+    [deliveryDueDate || null, quoteId],
+  );
+}
+
+/**
+ * Record cumulative deposit / payment collected on an order
+ */
+export async function recordQuotePayment(
+  quoteId: string,
+  input: {
+    paidAmount: number;
+    paymentMethod?: PaymentMethod | null;
+    paymentNote?: string | null;
+    paymentDueDate?: string | null;
+  },
+): Promise<void> {
+  const safePaid = Math.max(0, Number(input.paidAmount) || 0);
+  await execute(
+    `UPDATE quotes
+     SET paid_amount = ?,
+         payment_method = COALESCE(?, payment_method),
+         payment_note = ?,
+         payment_due_date = CASE WHEN ? IS NOT NULL THEN ? ELSE payment_due_date END,
+         updated_at = datetime('now')
+     WHERE id = ?`,
+    [
+      safePaid,
+      input.paymentMethod ?? null,
+      input.paymentNote?.trim() || null,
+      input.paymentDueDate !== undefined ? (input.paymentDueDate || '') : null,
+      input.paymentDueDate || null,
+      quoteId,
+    ],
+  );
+}
+
+/**
+ * Record actual subcontracting / rework extra cost on an order (deducted from real gross profit)
+ */
+export async function updateQuoteExtraCost(
+  quoteId: string,
+  input: {
+    extraCost: number;
+    extraCostNote?: string | null;
+  },
+): Promise<void> {
+  const safeCost = Math.max(0, Number(input.extraCost) || 0);
+  await execute(
+    `UPDATE quotes
+     SET extra_cost = ?,
+         extra_cost_note = ?,
+         updated_at = datetime('now')
+     WHERE id = ?`,
+    [safeCost, input.extraCostNote?.trim() || null, quoteId],
+  );
 }
 
 /**
@@ -543,9 +691,13 @@ export default {
   duplicateQuote,
   searchQuotes,
   getQuoteStats,
-  // Production tracking
+  // Production & Mini-ERP tracking
   startProduction,
   completeProduction,
+  updateQuoteShopStage,
+  updateQuoteDeliveryDueDate,
+  recordQuotePayment,
+  updateQuoteExtraCost,
   // Dashboard queries
   getDraftQuotes,
   getActiveQuotes,

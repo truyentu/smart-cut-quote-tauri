@@ -6,11 +6,24 @@
  * No external CLI processes are spawned.
  */
 
-import { invoke } from '@tauri-apps/api/core';
-import { readTextFile, writeTextFile, BaseDirectory } from '@tauri-apps/plugin-fs';
-import { convertMultipleDxf, type ConvertDxfContentResult } from '../lib/dxf-converter';
-import { DxfFile, NestingResult as NestingResultType } from '../types/quote';
-import { injectHolesIntoSvg, buildExteriorMap } from '../lib/svgHoleInjector';
+import { getAppPlatform } from '../platform';
+import {
+  convertMultipleDxf,
+  getLaserTechParamsForThickness,
+  type ConvertDxfContentResult,
+} from '../lib/dxf-converter';
+import {
+  DxfFile,
+  NestingResult as NestingResultType,
+  type NestingItemSource,
+  type RotationMode,
+  type SheetSpec,
+} from '../types/quote';
+import {
+  injectHolesIntoSvg,
+  buildExteriorMap,
+  stripSparrowDebugText,
+} from '../lib/svgHoleInjector';
 
 // ============================================================================
 // Types
@@ -49,6 +62,16 @@ interface BatchedNestingWorkflowResult {
   error?: string;
 }
 
+export interface AssortedNestingOptions {
+  sheets?: SheetSpec[];
+  allowStandardFallback?: boolean;
+}
+
+export interface CommonLineNestingOptions {
+  enabled: boolean;
+  kerfMm?: number;
+}
+
 // Backend types (must match Rust structs)
 interface NestingInput {
   json_input: string;
@@ -57,10 +80,27 @@ interface NestingInput {
   use_early_termination?: boolean;
   n_workers?: number;
   mode?: string;
+  part_spacing?: number;
+  sheet_margin?: number;
+  rotation_mode?: RotationMode;
+  enable_part_in_hole?: boolean;
+  enable_hybrid_rect?: boolean;
+  enable_pre_pairing?: boolean;
+  enable_common_line?: boolean;
+  common_line_kerf_mm?: number;
   multi_bin?: {
     max_sheet_width: number;
     max_sheet_height: number;
     spacing: number;
+    sheets?: Array<{
+      id?: string;
+      label?: string;
+      width: number;
+      height: number;
+      quantity?: number;
+      is_remnant?: boolean;
+    }>;
+    allow_standard_fallback?: boolean;
   };
 }
 
@@ -69,6 +109,9 @@ interface PlacedItem {
   rotation_degrees: number;
   position_x: number;
   position_y: number;
+  reflected?: boolean;
+  ext_transform?: boolean;
+  nested_in_hole_of?: number;
 }
 
 interface NestingOutput {
@@ -83,6 +126,10 @@ interface NestingOutput {
   items_requested?: number;
   unplaced_item_ids: number[];
   svg_string?: string;
+  solver_used?: string;
+  paired_items_count?: number;
+  shared_cut_length_mm?: number;
+  common_line_enabled?: boolean;
   multi_bin_result?: {
     bins: Array<{
       bin_index: number;
@@ -95,12 +142,26 @@ interface NestingOutput {
         y: number;
         rotation_degrees: number;
         original_strip_x: number;
+        reflected?: boolean;
+        ext_transform?: boolean;
+        nested_in_hole_of?: number;
       }>;
       utilization: number;
+      svg_string?: string;
+      sheet_id?: string;
+      sheet_label?: string;
+      is_remnant?: boolean;
+      usable_remnant_width?: number;
     }>;
     total_sheets: number;
     overall_utilization: number;
     unplaced_item_ids: number[];
+    effective_sheets?: number;
+    usable_remnant_width?: number;
+    usable_remnant_height?: number;
+    remnant_sheets_used?: number;
+    remnant_area_mm2?: number;
+    standard_area_mm2?: number;
   };
 }
 
@@ -123,18 +184,22 @@ export async function runNestingWorkflow(
   partSpacing: number = 5,
   timeLimit: number = 15,
   mode: 'quick' | 'production' = 'quick',
-  sheetWidth?: number
+  sheetWidth?: number,
+  rotationMode: RotationMode = 'auto',
+  sheetMargin?: number,
+  assortedOptions?: AssortedNestingOptions,
+  commonLineOptions?: CommonLineNestingOptions
 ): Promise<NestingWorkflowResult> {
   try {
     console.log('Starting nesting workflow for ' + files.length + ' files...');
 
     // Step 1 & 2: Build nesting items
-    // For split parts (isFromMultiPart + partPolygon), use polygon directly.
+    // Split parts and verified MiniCAD working copies already carry their polygon.
     // For regular files, read DXF content and run converter pipeline.
     console.log('Step 1: Preparing nesting items...');
 
-    const splitPartFiles = files.filter(f => f.isFromMultiPart && f.partPolygon?.exterior?.length);
-    const regularFiles = files.filter(f => !f.isFromMultiPart || !f.partPolygon?.exterior?.length);
+    const splitPartFiles = files.filter(f => f.partPolygon?.exterior?.length);
+    const regularFiles = files.filter(f => !f.partPolygon?.exterior?.length);
 
     console.log(`  Split parts: ${splitPartFiles.length}, Regular files: ${regularFiles.length}`);
 
@@ -150,8 +215,9 @@ export async function runNestingWorkflow(
       };
     }> = [];
 
-    // Track holes for SVG post-processing
+    // Track holes for SVG post-processing & exact itemId -> source file mapping for Package B DXF export
     const holesMap = new Map<number, [number, number][][]>();
+    const itemSources: NestingItemSource[] = [];
 
     for (const file of splitPartFiles) {
       const exterior = file.partPolygon!.exterior;
@@ -174,15 +240,38 @@ export async function runNestingWorkflow(
       }
 
       const itemId = splitItems.length;
+      const hasGrainLock = Boolean(
+        file.sheetMetalMeta?.hasDirectionalGrain ??
+          file.sheetMetalMeta?.dfmWarnings?.some(
+            (w) =>
+              w.code === 'SURFACE_GRAIN_OR_CSINK_NO_MIRROR' &&
+              (w.severity === 'info' || /grain|thớ/i.test(`${w.messageEn} ${w.messageVi}`)),
+          ),
+      );
+      const preferredCleanCutPath =
+        (file.editVersion ?? 1) <= 1 && file.sheetMetalMeta?.cleanCutDxfPath
+          ? file.sheetMetalMeta.cleanCutDxfPath
+          : undefined;
       const item = {
         id: itemId,
         demand: file.quantity || 1,
         dxf: file.name,
-        allowed_orientations: [0.0, 90.0, 180.0, 270.0],
+        allowed_orientations: hasGrainLock ? [0.0, 180.0] : [0.0, 90.0, 180.0, 270.0],
         shape,
       };
 
       splitItems.push(item);
+      itemSources.push({
+        itemId,
+        fileId: file.id,
+        name: file.name,
+        path: file.path,
+        ...(preferredCleanCutPath ? { cleanCutDxfPath: preferredCleanCutPath } : {}),
+        originalFilePath: file.originalFilePath,
+        isFromMultiPart: file.isFromMultiPart,
+        originalEntityIds: file.originalEntityIds,
+        partPolygon: file.partPolygon,
+      });
 
       // Track holes for SVG post-processing
       if (holes.length > 0) {
@@ -204,8 +293,12 @@ export async function runNestingWorkflow(
       }> = [];
 
       for (const file of regularFiles) {
+        const readPath =
+          (file.editVersion ?? 1) <= 1 && file.sheetMetalMeta?.cleanCutDxfPath
+            ? file.sheetMetalMeta.cleanCutDxfPath
+            : file.path;
         try {
-          const content = await readTextFile(file.path);
+          const content = await getAppPlatform().files.readTextFile(readPath);
           const filename = file.path.split(/[/\\]/).pop() || 'unknown.dxf';
 
           fileContents.push({
@@ -217,7 +310,8 @@ export async function runNestingWorkflow(
           console.log('  Read: ' + filename + ' (' + content.length + ' bytes, qty: ' + file.quantity + ')');
         } catch (error) {
           console.error('  Failed to read ' + file.path + ':', error);
-          throw new Error('Failed to read file: ' + file.path);
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new Error('Failed to read file: ' + file.path + ': ' + reason);
         }
       }
 
@@ -276,6 +370,41 @@ export async function runNestingWorkflow(
       throw new Error('No items to nest');
     }
 
+    // Record exact itemId -> source mapping for regular converted files
+    if (conversionResult?.jsonString) {
+      try {
+        const parsedConv = JSON.parse(conversionResult.jsonString);
+        const convItems: Array<{ id: number; dxf?: string }> = parsedConv.items || [];
+        convItems.forEach((convItem, idx) => {
+          const matchedFile =
+            regularFiles[idx] ||
+            regularFiles.find(
+              (f) =>
+                (f.path.split(/[/\\]/).pop() || f.name) === convItem.dxf || f.name === convItem.dxf
+            );
+          if (matchedFile) {
+            const preferredCleanCutPath =
+              (matchedFile.editVersion ?? 1) <= 1 && matchedFile.sheetMetalMeta?.cleanCutDxfPath
+                ? matchedFile.sheetMetalMeta.cleanCutDxfPath
+                : undefined;
+            itemSources.push({
+              itemId: splitItems.length > 0 ? splitItems.length + idx : convItem.id,
+              fileId: matchedFile.id,
+              name: matchedFile.name,
+              path: matchedFile.path,
+              ...(preferredCleanCutPath ? { cleanCutDxfPath: preferredCleanCutPath } : {}),
+              originalFilePath: matchedFile.originalFilePath,
+              isFromMultiPart: matchedFile.isFromMultiPart,
+              originalEntityIds: matchedFile.originalEntityIds,
+              partPolygon: matchedFile.partPolygon,
+            });
+          }
+        });
+      } catch {
+        // Non-fatal: fallback mapping will be resolved from files list during DXF export
+      }
+    }
+
     // Merge holes from converter result (regular files)
     if (conversionResult?.holesMap) {
       for (const [itemId, holes] of conversionResult.holesMap) {
@@ -289,30 +418,51 @@ export async function runNestingWorkflow(
       console.log(`  Holes tracking: ${holesMap.size} items with holes`);
     }
 
-    // DEBUG: Save the JSON for manual inspection
-    try {
-      await writeTextFile('debug_nesting_output.json', finalJsonString, {
-        baseDir: BaseDirectory.Desktop
-      });
-      console.log('💾 Saved debug file to Desktop: debug_nesting_output.json');
-    } catch (debugError) {
-      console.warn('⚠️ Could not save debug file:', debugError);
-    }
-
     // Step 3: Run nesting optimization using integrated Rust engine
     console.log('Step 3: Running nesting optimization with time_limit=' + timeLimit + 's...');
+    const validAssortedSheets = (assortedOptions?.sheets || []).filter(
+      (s) => s.width > 1 && s.height > 1 && (s.quantity === undefined || s.quantity > 0)
+    );
+    const hasAssorted = validAssortedSheets.length > 0;
+    const multiBinPayload = hasAssorted
+      ? {
+        max_sheet_width: sheetWidth || Math.max(stripHeight, 2440),
+        max_sheet_height: stripHeight,
+        spacing: partSpacing,
+        sheets: validAssortedSheets.map((s) => ({
+          id: s.id,
+          label: s.label,
+          width: s.width,
+          height: s.height,
+          quantity: s.quantity,
+          is_remnant: Boolean(s.isRemnant),
+        })),
+        allow_standard_fallback: assortedOptions?.allowStandardFallback ?? true,
+      }
+      : sheetWidth
+        ? {
+          max_sheet_width: sheetWidth,
+          max_sheet_height: stripHeight,
+          spacing: partSpacing,
+        }
+        : undefined;
+
+    const enableCommonLine = Boolean(commonLineOptions?.enabled);
+    const commonLineKerfMm = Math.max(0, commonLineOptions?.kerfMm ?? 0);
+
     const nestingInput: NestingInput = {
       json_input: finalJsonString,
-      time_limit: mode === 'production' ? Math.max(timeLimit, 60) : timeLimit,
+      time_limit: Math.max(1, timeLimit),
       seed: undefined,
       use_early_termination: true,
       n_workers: 4,
       mode: mode,
-      multi_bin: sheetWidth ? {
-        max_sheet_width: sheetWidth,
-        max_sheet_height: stripHeight,
-        spacing: partSpacing,
-      } : undefined,
+      part_spacing: partSpacing,
+      sheet_margin: sheetMargin,
+      rotation_mode: rotationMode,
+      enable_common_line: enableCommonLine,
+      common_line_kerf_mm: commonLineKerfMm,
+      multi_bin: multiBinPayload,
     };
 
     // Debug: Log the exact payload being sent to backend
@@ -325,9 +475,10 @@ export async function runNestingWorkflow(
       json_input_length: nestingInput.json_input.length,
     });
 
-    const nestingOutput = await invoke<NestingOutput>('run_nesting_integrated', {
-      input: nestingInput,
-    });
+    const nestingOutput = await getAppPlatform().compute.runNestingIntegrated<
+      NestingInput & Record<string, unknown>,
+      NestingOutput
+    >(nestingInput as NestingInput & Record<string, unknown>);
 
     const timeStr = nestingOutput.computation_time_secs.toFixed(2);
     const utilStr = (nestingOutput.utilization * 100).toFixed(1);
@@ -337,6 +488,12 @@ export async function runNestingWorkflow(
     console.log('  Nesting completed: ' + nestingOutput.total_items_placed + ' items placed in ' + timeStr + 's');
     console.log('  Utilization: ' + utilStr + '%');
     console.log('  Strip dimensions: ' + widthStr + ' x ' + heightStr + 'mm');
+
+    const exteriorMap = buildExteriorMap(finalJsonString);
+    const itemCentroids: Record<number, { cx: number; cy: number }> = {};
+    for (const [id, info] of exteriorMap.entries()) {
+      itemCentroids[id] = info.centroid;
+    }
 
     // Step 4: Transform result to UI format
     const resultData: NestingResultType = {
@@ -349,48 +506,79 @@ export async function runNestingWorkflow(
         x: item.position_x,
         y: item.position_y,
         rotation: item.rotation_degrees,
+        reflected: item.reflected,
+        extTransform: item.ext_transform,
+        nestedInHoleOf: item.nested_in_hole_of,
       })),
       svgPath: '', // No file path, using blob URL instead
       svgString: nestingOutput.svg_string, // Save SVG string for database persistence
+      solverUsed: nestingOutput.solver_used,
+      pairedItemsCount: nestingOutput.paired_items_count,
+      sharedCutLengthMm: nestingOutput.shared_cut_length_mm,
+      commonLineEnabled: nestingOutput.common_line_enabled,
+      commonLineKerfMm: nestingOutput.common_line_enabled ? commonLineKerfMm : undefined,
+      itemSources,
+      itemCentroids,
       multiBinResult: nestingOutput.multi_bin_result ? {
-        bins: nestingOutput.multi_bin_result.bins.map((bin) => ({
-          binIndex: bin.bin_index,
-          widthUsed: bin.width_used,
-          height: bin.height,
-          maxWidth: bin.max_width,
-          placedItems: bin.placed_items.map((p) => ({
+        bins: nestingOutput.multi_bin_result.bins.map((bin) => {
+          const mappedBinItems = bin.placed_items.map((p) => ({
             itemId: p.item_id,
             x: p.x,
             y: p.y,
             rotation: p.rotation_degrees,
             originalStripX: p.original_strip_x,
-          })),
-          utilization: bin.utilization,
-        })),
+            reflected: p.reflected,
+            extTransform: p.ext_transform,
+            nestedInHoleOf: p.nested_in_hole_of,
+          }));
+          const rawBinSvg =
+            bin.svg_string && holesMap.size > 0
+              ? injectHolesIntoSvg(bin.svg_string, holesMap, mappedBinItems, exteriorMap)
+              : bin.svg_string;
+          const binSvg = rawBinSvg ? stripSparrowDebugText(rawBinSvg) : rawBinSvg;
+          return {
+            binIndex: bin.bin_index,
+            widthUsed: bin.width_used,
+            height: bin.height,
+            maxWidth: bin.max_width,
+            placedItems: mappedBinItems,
+            utilization: bin.utilization,
+            svgString: binSvg,
+            sheetId: bin.sheet_id,
+            sheetLabel: bin.sheet_label,
+            isRemnant: bin.is_remnant,
+            usableRemnantWidth: bin.usable_remnant_width,
+          };
+        }),
         totalSheets: nestingOutput.multi_bin_result.total_sheets,
         overallUtilization: nestingOutput.multi_bin_result.overall_utilization,
         unplacedItemIds: nestingOutput.multi_bin_result.unplaced_item_ids,
+        effectiveSheets: nestingOutput.multi_bin_result.effective_sheets,
+        usableRemnantWidth: nestingOutput.multi_bin_result.usable_remnant_width,
+        usableRemnantHeight: nestingOutput.multi_bin_result.usable_remnant_height,
+        remnantSheetsUsed: nestingOutput.multi_bin_result.remnant_sheets_used,
+        remnantAreaMm2: nestingOutput.multi_bin_result.remnant_area_mm2,
+        standardAreaMm2: nestingOutput.multi_bin_result.standard_area_mm2,
       } : undefined,
     };
 
     // Create blob URL from SVG string if available
     let svgUrl: string | undefined;
     if (nestingOutput.svg_string) {
-      let svgString = nestingOutput.svg_string;
+      let svgString = stripSparrowDebugText(nestingOutput.svg_string);
 
       // Post-process: inject holes into SVG
       if (holesMap.size > 0) {
         console.log(`  Injecting holes for ${holesMap.size} items into SVG...`);
-        const exteriorMap = buildExteriorMap(finalJsonString);
         svgString = injectHolesIntoSvg(
           svgString,
           holesMap,
           resultData.placements,
           exteriorMap
         );
-        // Update svgString in result for persistence
-        resultData.svgString = svgString;
       }
+      // Update cleaned svgString in result for persistence
+      resultData.svgString = svgString;
 
       svgUrl = createSvgBlobUrl(svgString);
       console.log('  SVG blob URL created');
@@ -424,7 +612,11 @@ export async function runNestingWorkflowWithBatching(
   partSpacing: number = 5,
   timeLimit: number = 60,
   mode: 'quick' | 'production' = 'quick',
-  sheetWidth?: number
+  sheetWidth?: number,
+  rotationMode: RotationMode = 'auto',
+  autoTechSpacing: boolean = false,
+  assortedOptions?: AssortedNestingOptions,
+  commonLineOptions?: CommonLineNestingOptions
 ): Promise<BatchedNestingWorkflowResult> {
   try {
     console.log('Starting batched nesting workflow for ' + files.length + ' files...');
@@ -461,13 +653,24 @@ export async function runNestingWorkflowWithBatching(
     for (const [batchKey, batchInfo] of batches) {
       console.log('Processing batch: ' + batchKey + ' (' + batchInfo.files.length + ' files)');
 
+      const techParams =
+        autoTechSpacing && batchInfo.materialThickness > 0
+          ? getLaserTechParamsForThickness(batchInfo.materialThickness)
+          : null;
+      const effectiveSpacing = techParams ? techParams.partSpacingMm : partSpacing;
+      const effectiveMargin = techParams ? techParams.sheetMarginMm : undefined;
+
       const nestingResult = await runNestingWorkflow(
         batchInfo.files,
         stripHeight,
-        partSpacing,
+        effectiveSpacing,
         timeLimit,
         mode,
-        sheetWidth
+        sheetWidth,
+        rotationMode,
+        effectiveMargin,
+        assortedOptions,
+        commonLineOptions
       );
 
       if (nestingResult.success) {
@@ -497,7 +700,10 @@ export async function runNestingWorkflowWithBatching(
       successfulBatches,
       failedBatches,
       error: failedBatches > 0
-        ? failedBatches + ' batch(es) failed to complete'
+        ? failedBatches + ' batch(es) failed to complete: ' + batchResults
+          .filter(batch => !batch.nestingResult.success)
+          .map(batch => batch.batchKey + ': ' + batch.nestingResult.error)
+          .join('; ')
         : undefined,
     };
 

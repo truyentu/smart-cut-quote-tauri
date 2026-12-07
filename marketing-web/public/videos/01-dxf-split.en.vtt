@@ -1,0 +1,12 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00.000 --> 00:07.000
+Drag & drop a combined .DXF or .DWG file — SmartCut ingests it natively without AutoCAD.
+
+00:07.000 --> 00:14.000
+Automatically isolates every part (Part 1 → Part 5), retaining inner holes and exact mm bounding boxes.
+
+00:14.000 --> 00:21.000
+Assign SUS304 (2 mm) stock and push all extracted parts to the Costing Library for instant geometry pricing.

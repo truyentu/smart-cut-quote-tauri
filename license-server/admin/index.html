@@ -22,6 +22,78 @@
 
       <section id="connectionBanner" class="banner neutral">Đang kiểm tra kết nối...</section>
 
+      <nav class="tab-bar" aria-label="Khu vực quản trị">
+        <button id="tabLeadsBtn" type="button" class="tab-btn active">
+          👥 Khách Dùng Thử (CRM Leads) <span id="leadsAlertBadge" class="badge hidden">0</span>
+        </button>
+        <button id="tabLicensesBtn" type="button" class="tab-btn">🔑 Quản lý License</button>
+      </nav>
+
+      <div id="leadsView">
+        <section class="stats-grid" aria-label="Thống kê CRM Leads">
+          <article class="stat-card" data-crm-quick="pending_zalo">
+            <span>Chờ duyệt Zalo</span>
+            <strong id="crmStatPending">0</strong>
+          </article>
+          <article class="stat-card danger" data-crm-quick="hot_lead">
+            <span>🔥 HOT LEAD (5/5)</span>
+            <strong id="crmStatHot">0</strong>
+          </article>
+          <article class="stat-card" data-crm-quick="expiring_soon">
+            <span>Sắp hết hạn ≤ 5 ngày</span>
+            <strong id="crmStatExpiring">0</strong>
+          </article>
+          <article class="stat-card" data-crm-quick="paid">
+            <span>Đã chốt Trả phí</span>
+            <strong id="crmStatPaid">0</strong>
+          </article>
+        </section>
+
+        <section class="panel list-panel">
+          <div class="panel-heading list-heading">
+            <div>
+              <p class="eyebrow">CRM Chốt Sale • Zalo 0377.472.967</p>
+              <h2>Khách Dùng Thử (Web SaaS)</h2>
+            </div>
+            <div class="filters">
+              <input id="leadSearchInput" type="search" placeholder="Tìm SĐT, tên xưởng, mã SC-XXXX..." />
+              <select id="leadStatusFilter">
+                <option value="all">Tất cả leads</option>
+                <option value="pending_zalo">⏳ Chờ duyệt Zalo</option>
+                <option value="hot_lead">🔥 HOT LEAD (5/5)</option>
+                <option value="expiring_soon">⏰ Sắp hết hạn (≤ 5 ngày)</option>
+                <option value="trial_active">🟢 Đang dùng thử</option>
+                <option value="contacted">📞 Đã liên hệ</option>
+                <option value="paid">⭐ Đã trả phí</option>
+                <option value="expired">⛔ Hết hạn</option>
+              </select>
+              <button id="exportLeadsCsvBtn" type="button" class="ok">📥 Xuất Excel (CSV)</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tên xưởng</th>
+                  <th>SĐT &amp; Mã SC</th>
+                  <th>Trạng thái</th>
+                  <th>Ngày Trial còn lại</th>
+                  <th>Hôm nay (VN)</th>
+                  <th>Tổng đã dùng</th>
+                  <th>Ghi chú sale</th>
+                  <th>Thao tác 1 chạm</th>
+                </tr>
+              </thead>
+              <tbody id="leadRows">
+                <tr><td colspan="8" class="empty">Đang tải danh sách khách dùng thử...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div id="licensesView" class="hidden">
       <section class="stats-grid" aria-label="Thống kê license">
         <article class="stat-card">
           <span>Tổng key</span>
@@ -63,9 +135,11 @@
             <label>
               Gói
               <select name="plan">
+                <option value="subscription_1y">Subscription 1 năm (Web + Desktop)</option>
                 <option value="monthly">Monthly - 10 USD/tháng</option>
                 <option value="quarterly">Quarterly</option>
                 <option value="yearly">Yearly</option>
+                <option value="trial_30d">Web SaaS Trial 30d</option>
                 <option value="trial">Trial</option>
               </select>
             </label>
@@ -95,6 +169,7 @@
               <input id="searchInput" type="search" placeholder="Tìm email, tên, key..." />
               <select id="statusFilter">
                 <option value="all">Tất cả</option>
+                <option value="pending_zalo">Chờ duyệt Zalo</option>
                 <option value="active">Đang hoạt động</option>
                 <option value="expiring">Sắp hết hạn</option>
                 <option value="expired">Hết hạn</option>
@@ -125,7 +200,74 @@
           </div>
         </section>
       </section>
+      </div>
     </main>
+
+    <dialog id="resetCodeDialog">
+      <div class="panel create-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Mã đặt lại mật khẩu 1 lần (15 phút)</p>
+            <h2 id="resetCodeWorkshop">-</h2>
+          </div>
+          <button id="closeResetCodeBtn" type="button" class="ghost">Đóng</button>
+        </div>
+        <div id="resetCodeValue" class="reset-code-big">RS-XXXXXX</div>
+        <p id="resetCodeMeta" class="hint"></p>
+        <textarea id="resetCodeTemplate" rows="3" readonly></textarea>
+        <div class="actions">
+          <button id="copyResetMsgBtn" type="button">📋 Copy tin nhắn gửi Zalo</button>
+          <a id="openZaloResetLink" class="btn-link zalo" href="https://zalo.me/" target="_blank" rel="noopener noreferrer">💬 Mở Zalo</a>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="editLicenseDialog">
+      <form id="editLicenseForm" class="panel create-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Nâng cấp / Gia hạn</p>
+            <h2 id="editDialogKeyTitle">Cập nhật license</h2>
+          </div>
+          <button id="closeEditDialogBtn" type="button" class="ghost">Đóng</button>
+        </div>
+        <input type="hidden" name="key" />
+        <label>
+          Gói bản quyền
+          <select name="plan">
+            <option value="subscription_1y">Subscription 1 năm (Web + Desktop)</option>
+            <option value="yearly">Yearly</option>
+            <option value="quarterly">Quarterly</option>
+            <option value="monthly">Monthly</option>
+            <option value="trial_30d">Web SaaS Trial 30d</option>
+            <option value="trial_pending">Chờ duyệt Zalo (trial_pending)</option>
+            <option value="trial">Trial</option>
+          </select>
+        </label>
+        <div class="form-row">
+          <label>
+            Cộng thêm ngày (để trống nếu giữ nguyên)
+            <input name="days" type="number" min="1" max="36500" placeholder="VD: 365" />
+          </label>
+          <label>
+            Số máy / xưởng tối đa
+            <input name="max_machines" type="number" min="1" max="100" required />
+          </label>
+        </div>
+        <label>
+          Trạng thái khóa
+          <select name="revoked">
+            <option value="0">Hoạt động (Mở khóa)</option>
+            <option value="1">Đã thu hồi (Revoked)</option>
+          </select>
+        </label>
+        <label>
+          Ghi chú
+          <textarea name="notes" rows="3"></textarea>
+        </label>
+        <button type="submit">Lưu nâng cấp / gia hạn</button>
+      </form>
+    </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script src="./app.js" type="module"></script>

@@ -1,0 +1,82 @@
+{
+  "provenance": "Locally generated hand-authored test data; not exported by AutoCAD and not AutoCAD interoperability evidence.",
+  "format": "ASCII DXF AC1015; explicit mm except missing-units case; WCS XY",
+  "cases": [
+    {
+      "file": "01-plate-100x60-hole-r10.dxf",
+      "bytes": 993,
+      "sha256": "39bca030d5ebb12e02f734c93dbd2c79f81963eb667d83b73f96bcab96645843",
+      "expected": {
+        "entities": 5,
+        "types": {
+          "LINE": 4,
+          "CIRCLE": 1
+        },
+        "units": 4,
+        "width": 100,
+        "height": 60,
+        "area": 5685.84073464102,
+        "cutLength": 382.8318530717959,
+        "pierces": 2
+      }
+    },
+    {
+      "file": "02-open-line.dxf",
+      "bytes": 606,
+      "sha256": "f1a1eb3ebd1bfdc60eeff8b9bbdf8fe655ff16f36bd1239fbb72b18c55bcd2d4",
+      "expected": {
+        "entities": 1,
+        "types": {
+          "LINE": 1
+        },
+        "units": 4,
+        "closed": false
+      }
+    },
+    {
+      "file": "03-missing-units.dxf",
+      "bytes": 972,
+      "sha256": "ee6066f8815c68e85441c83d73350bc5fb8d81b5fb69c20291bd039865705ca0",
+      "expected": {
+        "entities": 5,
+        "units": null,
+        "requiresExplicitUnitDecision": true
+      }
+    },
+    {
+      "file": "04-plate-with-text.dxf",
+      "bytes": 1108,
+      "sha256": "3b6164ff4b853f362208465573fd1c7e39ec416b8782bbad9e2c2fd9583cbe90",
+      "expected": {
+        "entities": 6,
+        "types": {
+          "LINE": 4,
+          "CIRCLE": 1,
+          "TEXT": 1
+        },
+        "mustNotSilentlyDropText": true
+      }
+    },
+    {
+      "file": "05-bulged-polyline.dxf",
+      "bytes": 623,
+      "sha256": "1576ccbd2c2eb33fdd59b3fb3928c2b89a35c32e5ecd9ee9eec56e63291b1372",
+      "expected": {
+        "entities": 1,
+        "types": {
+          "LWPOLYLINE": 1
+        },
+        "bulge": 1,
+        "mustNotFlattenArc": true
+      }
+    },
+    {
+      "file": "06-malformed.dxf",
+      "bytes": 40,
+      "sha256": "d2f037bb164003e6094f2ce6eb641f03aee6e5726262a3f0a27d584917ef23c6",
+      "expected": {
+        "malformed": true
+      }
+    }
+  ]
+}

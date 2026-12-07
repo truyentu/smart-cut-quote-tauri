@@ -1,7 +1,12 @@
 use wasm_bindgen::prelude::*;
 
-// Export nesting module with real sparrow engine
+// Export DWG converter and nesting modules
+pub mod assorted_sheets;
+pub mod dwg;
+pub mod lattice_packer;
 pub mod nesting;
+pub mod pair_cluster;
+pub mod rect_packer;
 
 // When the `wee_alloc` feature is enabled, use `wee_alloc` as the global allocator.
 #[cfg(feature = "wee_alloc")]

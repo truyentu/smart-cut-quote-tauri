@@ -15,20 +15,32 @@ import {
   getAppSettings,
 } from './database';
 import { DxfFile, Client, NestingResult, QuoteSummary } from '../types/quote';
+import type { PaymentMethod, WorkshopStage } from '@smart-cut/core/types/reporting';
+import { parseSqliteDateSafe, resolveWorkshopStage } from '@smart-cut/core/services/miniErpHelpers';
 
 export interface SavedQuote {
   id: string;
   quoteNumber: string;
   clientId: string;
   clientName: string;
+  clientPhone?: string;
   company: string;
   files: DxfFile[];
   nestingResult?: NestingResult;
   summary?: QuoteSummary;
+  total?: number;
   status: 'draft' | 'sent' | 'accepted' | 'rejected';
   productionStatus?: 'in_production' | 'completed' | null;
   productionStartedAt?: Date;
   productionCompletedAt?: Date;
+  // Mini-ERP v1 fields (Migration v10)
+  shopStage?: WorkshopStage | null;
+  deliveryDueDate?: string | null;
+  paidAmount?: number;
+  paymentMethod?: PaymentMethod | null;
+  paymentNote?: string | null;
+  extraCost?: number;
+  extraCostNote?: string | null;
   createdAt: Date;
   updatedAt: Date;
   validUntil?: Date;
@@ -78,8 +90,8 @@ export async function saveQuote(
     validity_days: validity,
     price_markup: settings.default_price_markup,
     material_markup: settings.default_material_markup,
-    tax_rate: settings.default_tax_rate,
-    discount: 0,
+    tax_rate: summary?.taxRate ?? settings.default_tax_rate,
+    discount: summary?.discountAmount ?? 0,
     hidden_discount: 0,
     subtotal: summary?.subtotal || 0,
     total: summary?.total || 0,
@@ -141,11 +153,14 @@ export async function updateSavedQuote(
     : { client: { id: '', name: '' }, files: [] };
 
   // Merge updates into data
+  // Explicit undefined clears invalidated CAD calculations; omitted fields keep them.
+  const hasNestingUpdate = Object.prototype.hasOwnProperty.call(updates, 'nestingResult');
+  const hasSummaryUpdate = Object.prototype.hasOwnProperty.call(updates, 'summary');
   const newData: QuoteDataBlob = {
     client: currentData.client,
     files: updates.files || currentData.files,
-    nestingResult: updates.nestingResult || currentData.nestingResult,
-    summary: updates.summary || currentData.summary,
+    nestingResult: hasNestingUpdate ? updates.nestingResult : currentData.nestingResult,
+    summary: hasSummaryUpdate ? updates.summary : currentData.summary,
   };
 
   // Prepare update input
@@ -153,9 +168,15 @@ export async function updateSavedQuote(
     data: JSON.stringify(newData),
   };
 
-  if (updates.summary) {
-    updateInput.subtotal = updates.summary.subtotal;
-    updateInput.total = updates.summary.total;
+  if (hasSummaryUpdate) {
+    updateInput.subtotal = updates.summary?.subtotal ?? 0;
+    updateInput.total = updates.summary?.total ?? 0;
+    if (updates.summary?.taxRate !== undefined) {
+      updateInput.tax_rate = updates.summary.taxRate;
+    }
+    if (updates.summary?.discountAmount !== undefined && updates.discount === undefined) {
+      updateInput.discount = updates.summary.discountAmount;
+    }
   }
 
   if (updates.status) {
@@ -216,16 +237,32 @@ function convertDbQuoteToSavedQuote(dbQuote: DbQuote): SavedQuote {
     quoteNumber: dbQuote.quote_number,
     clientId: dbQuote.client_id || '',
     clientName: dataBlob.client?.name || '',
+    clientPhone: dataBlob.client?.phone || '',
     company: dataBlob.client?.company || '',
     files: dataBlob.files || [],
     nestingResult: dataBlob.nestingResult,
     summary: dataBlob.summary,
+    total: typeof dbQuote.total === 'number' ? dbQuote.total : dataBlob.summary?.total || 0,
     status: dbQuote.status as SavedQuote['status'],
     productionStatus: (dbQuote.production_status as 'in_production' | 'completed') || null,
-    productionStartedAt: dbQuote.production_started_at ? new Date(dbQuote.production_started_at) : undefined,
-    productionCompletedAt: dbQuote.production_completed_at ? new Date(dbQuote.production_completed_at) : undefined,
-    createdAt: dbQuote.created_at ? new Date(dbQuote.created_at) : new Date(),
-    updatedAt: dbQuote.updated_at ? new Date(dbQuote.updated_at) : new Date(),
+    productionStartedAt: dbQuote.production_started_at
+      ? parseSqliteDateSafe(dbQuote.production_started_at) || undefined
+      : undefined,
+    productionCompletedAt: dbQuote.production_completed_at
+      ? parseSqliteDateSafe(dbQuote.production_completed_at) || undefined
+      : undefined,
+    shopStage:
+      dbQuote.status === 'accepted'
+        ? resolveWorkshopStage(dbQuote.shop_stage, dbQuote.production_status, dbQuote.status)
+        : null,
+    deliveryDueDate: dbQuote.delivery_due_date || null,
+    paidAmount: Number(dbQuote.paid_amount) || 0,
+    paymentMethod: (dbQuote.payment_method as PaymentMethod) || null,
+    paymentNote: dbQuote.payment_note || null,
+    extraCost: Number(dbQuote.extra_cost) || 0,
+    extraCostNote: dbQuote.extra_cost_note || null,
+    createdAt: parseSqliteDateSafe(dbQuote.created_at) || new Date(),
+    updatedAt: parseSqliteDateSafe(dbQuote.updated_at) || new Date(),
     validUntil: dbQuote.validity_days
       ? new Date(Date.now() + dbQuote.validity_days * 24 * 60 * 60 * 1000)
       : undefined,

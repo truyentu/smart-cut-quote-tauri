@@ -3,6 +3,9 @@
  * Based on IMPLEMENTATION_PLAN.md section 6.3
  */
 
+import type { SheetMetalPartMeta } from './stepUnfold';
+export * from './stepUnfold';
+
 export interface DxfFile {
   id: string;
   name: string;
@@ -24,12 +27,17 @@ export interface DxfFile {
   smallHoleCount?: number;
   smallHoleChargedCount?: number;
   smallHoleSurcharge?: number;
+  chargedPierces?: number;
+  piercingCost?: number;
+  volumeDiscountPercent?: number;
   // Part Library specific fields
   materialGroup?: string;
   materialGrade?: string;
   materialThickness?: number;
   priceMarkup?: number; // % markup on fabrication cost only
-  unitFabricationCost?: number; // Cost per unit for cutting + piercing + operations (NO material)
+  bendingCost?: number; // Total bending cost for this part (before overall markup)
+  sheetMetalMeta?: SheetMetalPartMeta;
+  unitFabricationCost?: number; // Cost per unit for cutting + piercing + operations + bending (NO material)
   totalFabricationCost?: number; // unitFabricationCost * quantity
   selected?: boolean; // Whether this file is selected for nesting and quoting
 
@@ -69,6 +77,34 @@ export interface DxfFile {
       height: number;
     };
   };
+  /** Optional human-readable original filename (preserving UTF-8 Vietnamese for converted DWG files) */
+  sourceDisplayName?: string;
+  /** Optional offline CAD annotation & deduplication provenance */
+  cadAnnotationMeta?: {
+    materialStatus: 'auto_matched' | 'needs_review' | 'unannotated';
+    rawNoteQuotes: string[];
+    primaryTier: string;
+    detectedQuantity?: number;
+    detectedThicknessMm?: number;
+    detectedMaterialHint?: string;
+    detectedGradeHint?: string;
+    deduplicatedInstanceCount?: number;
+    groupedPartIndices?: number[];
+    groupedEntityIds?: string[];
+    quantityWarning?: string;
+  };
+}
+
+export interface NestingItemSource {
+  itemId: number;
+  fileId: string;
+  name: string;
+  path: string;
+  cleanCutDxfPath?: string;
+  originalFilePath?: string;
+  isFromMultiPart?: boolean;
+  originalEntityIds?: string[];
+  partPolygon?: DxfFile['partPolygon'];
 }
 
 export interface NestingResult {
@@ -80,13 +116,31 @@ export interface NestingResult {
   svgPath: string;
   svgString?: string; // SVG content for recreating blob URL after database load
   multiBinResult?: MultiBinResult; // Multi-bin splitting result
+  solverUsed?: string;
+  pairedItemsCount?: number;
+  sharedCutLengthMm?: number;
+  commonLineEnabled?: boolean;
+  commonLineKerfMm?: number;
+  itemSources?: NestingItemSource[];
+  itemCentroids?: Record<number, { cx: number; cy: number }>;
 }
+
+export type RotationMode =
+  | 'auto'
+  | 'fine_15deg'
+  | 'continuous'
+  | 'orthogonal'
+  | 'grain_locked'
+  | 'none';
 
 export interface Placement {
   itemId: number;
   x: number;
   y: number;
   rotation: number;
+  reflected?: boolean;
+  extTransform?: boolean;
+  nestedInHoleOf?: number;
 }
 
 export interface Material {
@@ -134,15 +188,27 @@ export interface QuoteSummary {
 
   // Material costs (grouped by material type)
   materialCostsByType: MaterialCostByType[]; // Array of material costs grouped by material+grade+thickness
-  totalMaterialCost: number; // Sum of all material costs
+  totalMaterialCost: number; // Sum of all material costs (0 when customerSuppliedMaterial is true)
 
-  // Other costs
+  // Customer-supplied material (cut-only subcontracting mode)
+  customerSuppliedMaterial?: boolean;
+
+  // Other costs & commercial adjustments
   shipping: number;
+  minimumOrderAdjustment?: number; // Surcharge applied when subtotal < minimum_order_amount
+  discountAmount?: number; // Pre-tax discount amount (>= 0)
+  discountPercent?: number; // Optional percent label when percent discount was used
+  roundingAdjustment?: number; // Post-tax adjustment when rounding up to a target total
 
   // Totals
-  subtotal: number; // fabrication + material + shipping
+  subtotal: number; // fabrication + material + shipping - discountAmount
+  taxRate?: number; // Actual VAT % used (e.g. 0, 8, 10)
   tax: number;
-  total: number; // subtotal + tax
+  total: number; // subtotal + tax + (roundingAdjustment || 0)
+
+  // Optional deposit info (for VietQR / Zalo / PDF / Excel)
+  depositPercent?: number;
+  depositAmount?: number;
 }
 
 // Quote lifecycle status
@@ -188,7 +254,7 @@ export interface Quote {
 export interface CostLineItem {
   id: string;
   label: string;
-  category: 'material' | 'cutting' | 'piercing' | 'operation' | 'setup' | 'custom';
+  category: 'material' | 'cutting' | 'piercing' | 'bending' | 'operation' | 'setup' | 'custom';
   baseCost: number;        // Chi phí gốc (tính toán tự động)
   adjustedCost: number;    // Chi phí sau điều chỉnh
   markup: number;          // Markup % cho line item này
@@ -217,8 +283,19 @@ export interface EditCostState {
 }
 
 // ============================================================================
-// Multi-Bin Types
+// Multi-Bin & Assorted Sheet Types (Phase 5)
 // ============================================================================
+
+export interface SheetSpec {
+  id?: string;
+  label?: string;
+  width: number;
+  height: number;
+  /** Available sheet count; undefined means unlimited supply */
+  quantity?: number;
+  /** Prioritize burning leftover remnants before standard full sheets */
+  isRemnant?: boolean;
+}
 
 export interface BinPlacement {
   itemId: number;
@@ -226,6 +303,9 @@ export interface BinPlacement {
   y: number;
   rotation: number;
   originalStripX: number;
+  reflected?: boolean;
+  extTransform?: boolean;
+  nestedInHoleOf?: number;
 }
 
 export interface BinResult {
@@ -236,6 +316,10 @@ export interface BinResult {
   placedItems: BinPlacement[];
   utilization: number;
   svgString?: string;
+  sheetId?: string;
+  sheetLabel?: string;
+  isRemnant?: boolean;
+  usableRemnantWidth?: number;
 }
 
 export interface MultiBinResult {
@@ -243,6 +327,12 @@ export interface MultiBinResult {
   totalSheets: number;
   overallUtilization: number;
   unplacedItemIds: number[];
+  effectiveSheets?: number;
+  usableRemnantWidth?: number;
+  usableRemnantHeight?: number;
+  remnantSheetsUsed?: number;
+  remnantAreaMm2?: number;
+  standardAreaMm2?: number;
 }
 
 // Task type (for quote-related tasks)

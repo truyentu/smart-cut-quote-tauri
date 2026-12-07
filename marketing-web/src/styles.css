@@ -1,0 +1,116 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #ffffff;
+    color: #08090b;
+    color-scheme: light;
+  }
+
+  body {
+    overflow-x: hidden;
+    font-feature-settings: 'tnum' 1, 'cv02' 1;
+  }
+}
+
+/* Porsche-inspired wide-tracked precision wordmark */
+.porsche-wordmark {
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+/* True Daylight Frosted Glass (Translucent White Glassmorphism) */
+.glass-header {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(8, 9, 11, 0.06);
+}
+
+.glass-pill-light {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(8, 9, 11, 0.07);
+}
+
+.glass-hud {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 10px 30px -10px rgba(8, 9, 11, 0.14);
+}
+
+/* Dark Glass Pills (Reserved for full-bleed dark photo/footer contexts) */
+.glass-pill {
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+/* Subtle Hotspot Ring for Walkthrough Interactive Mode */
+@keyframes pulseTick {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  80% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.hotspot-pulse::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 9999px;
+  border: 1.5px solid #08090b;
+  animation: pulseTick 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Sleek Monochrome Porcelain Range Slider */
+input[type='range'].porcelain-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  background: rgba(8, 9, 11, 0.12);
+  border-radius: 9999px;
+  outline: none;
+}
+input[type='range'].porcelain-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #08090b;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(8, 9, 11, 0.28);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+input[type='range'].porcelain-range::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+/* Studio-grade WebVTT Subtitle Cue Typography */
+video::cue {
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  font-size: clamp(12px, 1.55vw, 15.5px);
+  font-weight: 500;
+  line-height: 1.45;
+  color: #f8fafc;
+  background-color: rgba(8, 9, 11, 0.86);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}

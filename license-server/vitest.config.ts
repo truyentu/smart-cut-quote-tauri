@@ -23,6 +23,7 @@ export default defineConfig(async () => {
       }),
     ],
     test: {
+      include: ['test/**/*.test.ts'],
       setupFiles: ['./test/setup.ts'],
       provide: {
         d1Migrations: await readD1Migrations(resolve(rootDir, 'migrations')),

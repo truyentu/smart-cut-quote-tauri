@@ -9,6 +9,9 @@ import type {
   BoundingBox,
   DxfArcEntity,
   DxfCircleEntity,
+  DxfEllipseEntity,
+  DxfPolylineEntity,
+  DxfPolylineVertex,
   DxfSplineEntity,
 } from './types';
 
@@ -71,6 +74,113 @@ export function circleToPoints(
   points.push(points[0]);
 
   return points;
+}
+
+/**
+ * Discretize a DXF LWPOLYLINE bulge arc segment between v0 and v1.
+ * `bulge = tan(theta / 4)`: positive = CCW sweep, negative = CW sweep.
+ */
+export function bulgeSegmentToPoints(
+  v0: Point2D,
+  v1: Point2D,
+  bulge: number,
+  arcSegments: number = 16,
+): PointTuple[] {
+  if (!Number.isFinite(bulge) || Math.abs(bulge) < 1e-7) {
+    return [
+      [v0.x, v0.y],
+      [v1.x, v1.y],
+    ];
+  }
+  const dx = v1.x - v0.x;
+  const dy = v1.y - v0.y;
+  const chord = Math.hypot(dx, dy);
+  if (chord < 1e-9) {
+    return [[v0.x, v0.y]];
+  }
+
+  const theta = 4 * Math.atan(bulge); // signed included angle in radians
+  const halfChord = chord / 2;
+  const distToCenter = (halfChord * (1 - bulge * bulge)) / (2 * bulge);
+  const mx = (v0.x + v1.x) / 2;
+  const my = (v0.y + v1.y) / 2;
+  const nx = -dy / chord;
+  const ny = dx / chord;
+  const cx = mx + nx * distToCenter;
+  const cy = my + ny * distToCenter;
+  const radius = Math.hypot(v0.x - cx, v0.y - cy);
+  const startAngle = Math.atan2(v0.y - cy, v0.x - cx);
+
+  const steps = Math.max(4, Math.ceil((Math.abs(theta) / (Math.PI * 2)) * Math.max(16, arcSegments * 2)));
+  const pts: PointTuple[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = startAngle + (theta * i) / steps;
+    pts.push([cx + radius * Math.cos(a), cy + radius * Math.sin(a)]);
+  }
+  return pts;
+}
+
+/**
+ * Discretize an entire LWPOLYLINE/POLYLINE entity, honoring vertex `bulge` arcs
+ * and the closing segment when `shape || closed` is true.
+ */
+export function polylineToPoints(
+  poly: DxfPolylineEntity,
+  arcSegments: number = 16,
+): PointTuple[] {
+  const verts: DxfPolylineVertex[] = poly.vertices || [];
+  if (verts.length === 0) return [];
+  if (verts.length === 1) return [[verts[0].x, verts[0].y]];
+
+  const isClosed = Boolean(poly.shape || poly.closed);
+  const segCount = isClosed ? verts.length : verts.length - 1;
+  const pts: PointTuple[] = [];
+
+  for (let i = 0; i < segCount; i++) {
+    const v0 = verts[i];
+    const v1 = verts[(i + 1) % verts.length];
+    const segPts = bulgeSegmentToPoints(v0, v1, v0.bulge || 0, arcSegments);
+    for (let k = 0; k < segPts.length; k++) {
+      if (i > 0 && k === 0 && pts.length > 0) continue;
+      pts.push(segPts[k]);
+    }
+  }
+  return pts;
+}
+
+/**
+ * Discretize a DXF ELLIPSE entity to polygon points.
+ */
+export function ellipseToPoints(
+  ellipse: DxfEllipseEntity,
+  segments: number = 48,
+): PointTuple[] {
+  if (!ellipse.center || !ellipse.majorAxisEndPoint) return [];
+  const cx = ellipse.center.x;
+  const cy = ellipse.center.y;
+  const mx = ellipse.majorAxisEndPoint.x;
+  const my = ellipse.majorAxisEndPoint.y;
+  const a = Math.hypot(mx, my);
+  if (a < 1e-9) return [];
+  const ratio = Number.isFinite(ellipse.axisRatio) && (ellipse.axisRatio as number) > 0 ? (ellipse.axisRatio as number) : 1;
+  const b = a * ratio;
+  const rot = Math.atan2(my, mx);
+  const cosR = Math.cos(rot);
+  const sinR = Math.sin(rot);
+
+  const startAngle = ellipse.startAngle ?? 0;
+  let endAngle = ellipse.endAngle ?? Math.PI * 2;
+  if (endAngle <= startAngle) endAngle += Math.PI * 2;
+
+  const steps = Math.max(16, segments);
+  const pts: PointTuple[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = startAngle + ((endAngle - startAngle) * i) / steps;
+    const lx = a * Math.cos(t);
+    const ly = b * Math.sin(t);
+    pts.push([cx + lx * cosR - ly * sinR, cy + lx * sinR + ly * cosR]);
+  }
+  return pts;
 }
 
 /**

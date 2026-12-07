@@ -30,6 +30,7 @@ import { Client } from '../types/quote';
 import { useQuoteStore } from '../stores/quoteStore';
 import AddClientDialog from '../components/Dialogs/AddClientDialog';
 import { useI18n } from '../i18n';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 // Convert database client to quote client type
 function dbClientToQuoteClient(dbClient: DbClient): Client {
@@ -44,6 +45,7 @@ function dbClientToQuoteClient(dbClient: DbClient): Client {
 
 export default function ClientSelection() {
   const { t } = useI18n();
+  const { isMobile } = useResponsiveLayout();
   const [clients, setClients] = useState<DbClient[]>([]);
   const [selectedClient, setSelectedClient] = useState<DbClient | null>(null);
   const [loading, setLoading] = useState(true);
@@ -122,8 +124,8 @@ export default function ClientSelection() {
         </Alert>
       )}
 
-      <Paper sx={{ p: 3, mt: 2 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+      <Paper sx={{ p: isMobile ? 2 : 3, mt: 2 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center', flexDirection: isMobile ? 'column' : 'row', gap: 1.5, mb: 2 }}>
           <Box>
             <Typography variant="h6" gutterBottom>
               {t.client.searchClient}
@@ -136,6 +138,8 @@ export default function ClientSelection() {
             variant="outlined"
             startIcon={<AddIcon />}
             onClick={() => setDialogOpen(true)}
+            fullWidth={isMobile}
+            sx={isMobile ? { minHeight: 44, fontWeight: 700, borderRadius: 2 } : undefined}
           >
             {t.client.addNewClient}
           </Button>

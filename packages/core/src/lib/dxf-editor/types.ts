@@ -54,9 +54,11 @@ export interface ArcEntity extends BaseEntity {
   endAngle: number;   // radians
 }
 
+export type PolylineVertex = Point2D & { bulge?: number };
+
 export interface PolylineEntity extends BaseEntity {
   type: 'POLYLINE';
-  vertices: Point2D[];
+  vertices: PolylineVertex[];
   closed: boolean;
 }
 
@@ -143,7 +145,16 @@ export interface SelectionBox {
 // SNAP TYPES
 // ============================================
 
-export type SnapType = 'endpoint' | 'midpoint' | 'center' | 'intersection' | 'nearest' | 'grid';
+export type SnapType =
+  | 'endpoint'
+  | 'midpoint'
+  | 'center'
+  | 'intersection'
+  | 'quadrant'
+  | 'perpendicular'
+  | 'tangent'
+  | 'nearest'
+  | 'grid';
 
 export interface SnapResult {
   point: Point2D;

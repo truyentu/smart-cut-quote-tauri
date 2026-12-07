@@ -1,0 +1,12 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00.000 --> 00:08.000
+AutoCAD-familiar dark MiniCAD 2D workspace with Home, Annotate, Blocks & Output Ribbon and command aliases.
+
+00:08.000 --> 00:16.000
+Snap with 8-mode OSNAP precision, purge stacked double-cut lines via OVERKILL, and heal open gaps.
+
+00:16.000 --> 00:24.000
+Automatically separates [NON-CUT] dimensions from [CUT] contours and validates closed loops for quoting.

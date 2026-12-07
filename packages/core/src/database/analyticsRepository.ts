@@ -50,9 +50,11 @@ export async function getCustomerAnalytics(
   clientId: string,
   periodDays?: number // 30, 90, 180, or null for all time
 ): Promise<CustomerAnalytics | null> {
-  // Build date filter
-  const dateFilter = periodDays
-    ? `AND q.created_at >= datetime('now', '-${periodDays} days')`
+  // Parameterized date filter (`HARD-03`)
+  const normalizedDays = periodDays !== undefined && periodDays !== null ? Math.trunc(Number(periodDays)) : null;
+  const hasValidPeriod = normalizedDays !== null && Number.isFinite(normalizedDays) && normalizedDays > 0;
+  const dateFilter = hasValidPeriod
+    ? "AND q.created_at >= datetime('now', ?)"
     : '';
 
   // Main analytics query
@@ -81,7 +83,8 @@ export async function getCustomerAnalytics(
     GROUP BY c.id
   `;
 
-  const results = await query<AnalyticsRow>(sql, [clientId]);
+  const params = hasValidPeriod ? [`-${normalizedDays} days`, clientId] : [clientId];
+  const results = await query<AnalyticsRow>(sql, params);
 
   if (results.length === 0) {
     return null;
@@ -148,8 +151,10 @@ export async function getCustomerTimeline(
   clientId: string,
   periodDays?: number
 ): Promise<TimelineDataPoint[]> {
-  const dateFilter = periodDays
-    ? `AND created_at >= datetime('now', '-${periodDays} days')`
+  const normalizedDays = periodDays !== undefined && periodDays !== null ? Math.trunc(Number(periodDays)) : null;
+  const hasValidPeriod = normalizedDays !== null && Number.isFinite(normalizedDays) && normalizedDays > 0;
+  const dateFilter = hasValidPeriod
+    ? "AND created_at >= datetime('now', ?)"
     : '';
 
   const sql = `
@@ -165,7 +170,8 @@ export async function getCustomerTimeline(
     ORDER BY month ASC
   `;
 
-  const results = await query<any>(sql, [clientId]);
+  const params = hasValidPeriod ? [clientId, `-${normalizedDays} days`] : [clientId];
+  const results = await query<any>(sql, params);
 
   return results.map((row) => ({
     month: row.month,

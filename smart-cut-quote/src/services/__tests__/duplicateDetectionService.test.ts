@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock the database connection module
-vi.mock('../../services/database/connection', () => ({
+// The service is re-exported from shared core; mock its database dependency.
+vi.mock('@smart-cut/core/database/connection', () => ({
   query: vi.fn(),
 }));
 
-import { query } from '../database/connection';
+import { query } from '@smart-cut/core/database/connection';
 import {
   findDuplicateParts,
   findDuplicatePartsBatch,

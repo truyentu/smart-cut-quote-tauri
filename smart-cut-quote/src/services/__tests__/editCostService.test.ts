@@ -8,7 +8,7 @@ import type {
 } from '../../types/quote';
 
 // ─── Mock database ──────────────────────────────────────────────────
-vi.mock('../../services/database', () => ({
+vi.mock('@smart-cut/core/database', () => ({
   getAppSettings: vi.fn().mockResolvedValue({
     default_material_markup: 10,
     default_price_markup: 20,

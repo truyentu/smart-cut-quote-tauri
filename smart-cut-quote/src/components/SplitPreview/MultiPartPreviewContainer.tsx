@@ -7,14 +7,20 @@
  * - Configuration storage
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Box, Typography, Chip, IconButton, Tooltip, Alert } from '@mui/material';
 import NavigateBeforeIcon from '@mui/icons-material/NavigateBefore';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import SplitPreviewPanel from './SplitPreviewPanel';
 import { getAllMaterials } from '../../services/database/materialRepository';
+import { getSettings } from '../../services/pricingServiceV2';
 import { useQuoteStore } from '../../stores/quoteStore';
 import type { MaterialStock } from '../../services/database/types';
+import {
+  DEFAULT_MATERIAL_SELECTION_PREFS,
+  extractMaterialSelectionPrefs,
+  type MaterialSelectionPrefs,
+} from '../../utils/materialSelectionMode';
 import type {
   DetectedPart,
   OriginalDxfData,
@@ -82,6 +88,9 @@ export default function MultiPartPreviewContainer({
     }
   };
   const [materials, setMaterials] = useState<SplitPreviewMaterial[]>([]);
+  const [selectionPrefs, setSelectionPrefs] = useState<MaterialSelectionPrefs>(
+    DEFAULT_MATERIAL_SELECTION_PREFS
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -132,7 +141,11 @@ export default function MultiPartPreviewContainer({
   const loadMaterials = async () => {
     try {
       setLoading(true);
-      const dbMaterials = await getAllMaterials();
+      const [dbMaterials, appSettings] = await Promise.all([
+        getAllMaterials(),
+        getSettings().catch(() => null),
+      ]);
+      setSelectionPrefs(extractMaterialSelectionPrefs(appSettings));
 
       // Convert to SplitPreviewMaterial format
       const splitMaterials: SplitPreviewMaterial[] = dbMaterials.map((mat: MaterialStock) => ({
@@ -154,6 +167,11 @@ export default function MultiPartPreviewContainer({
       setLoading(false);
     }
   };
+
+  const existingConfigForSelectedPart = useMemo(
+    () => getExistingConfigFromStore(selectedPartIndex),
+    [getExistingConfigFromStore, selectedPartIndex]
+  );
 
   // Convert part data to DetectedPart format
   // IMPORTANT: Use parts[selectedPartIndex].detectionId for partEntityMapping lookup,
@@ -342,9 +360,10 @@ export default function MultiPartPreviewContainer({
           originalDxfData={originalDxfData}
           materials={materials}
           onApplyConfiguration={handleApplyConfiguration}
-          existingConfig={getExistingConfigFromStore(selectedPartIndex)}
+          existingConfig={existingConfigForSelectedPart}
           totalParts={parts.length}
           currentPartIndex={selectedPartIndex}
+          selectionPrefs={selectionPrefs}
         />
       </Box>
     </Box>

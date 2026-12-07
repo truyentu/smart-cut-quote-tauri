@@ -1,5 +1,14 @@
 {
   "name": "smart-cut-quote-monorepo",
   "private": true,
-  "workspaces": ["packages/*", "smart-cut-quote", "web"]
+  "workspaces": ["packages/*", "smart-cut-quote", "web"],
+  "dependencies": {
+    "uuid": "^11.1.1"
+  },
+  "devDependencies": {
+    "jsdom": "^29.0.1"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
+  }
 }

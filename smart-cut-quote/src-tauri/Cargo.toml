@@ -1,8 +1,8 @@
 [package]
 name = "smart-cut-quote"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "SmartCut - KamiraIndustries"
+authors = ["KamiraIndustries"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -10,16 +10,23 @@ edition = "2021"
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+# Desktop-only Windows app: rlib avoids generating a 3+ GB unused staticlib/cdylib on every build.
 name = "smart_cut_quote_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
+
+[[bin]]
+name = "smart-cut-quote"
+path = "src/main.rs"
+
+[[bin]]
+name = "nesting-bench"
+path = "src/bin/nesting_bench.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2.4.2"
 tauri-plugin-fs = "2.4.4"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
@@ -32,15 +39,30 @@ dirs = "6.0"
 ed25519-dalek = "2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 sha2 = "0.10"
+flate2 = "1.1"
+sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "migrate"] }
+libsqlite3-sys = { version = "0.30", features = ["bundled"] }
 whoami = "1.6"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Memory"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_System_Registry"] }
+
+# Native AutoCAD DWG & DXF reader/writer (R12–R2018+)
+acadrust = { git = "https://github.com/hakanaktt/acadrust.git", rev = "afffe4697b09f31f24080cc7a2a44928caeb3640", default-features = false }
 
 # Nesting engine dependencies
-sparrow = { git = "https://github.com/JeroenGar/sparrow.git", rev = "04f54ff77fd9b614311879e8c62ee4e13294165e", features = ["only_final_svg"] }
-jagua-rs = { git = "https://github.com/JeroenGar/jagua-rs.git", rev = "877aaa3c3217f0dd2b6f1c8af8d3e53d4023e422", features = ["spp"] }
+sparrow = { git = "https://github.com/JeroenGar/sparrow.git", rev = "73c02f651c60c624d934478b5cb5ced20e8f2ade", features = ["only_final_svg"] }
+jagua-rs = { version = "=2.0.0", features = ["spp"] }
 anyhow = "1.0"
 log = "0.4"
 fern = "0.7"
-rand = "0.9"
-rand_xoshiro = "0.7.0"
+rand = "0.10"
 regex = "1.10"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+opt-level = "s"

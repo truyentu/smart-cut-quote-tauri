@@ -66,19 +66,57 @@ export async function buildEditCostState(
       isEditable: true,
     });
 
-    // Add fabrication cost items for each file
+    // Add fabrication cost items for each file (split laser vs bending when bendingCost > 0)
     for (const file of groupFiles) {
       const fabCost = file.totalFabricationCost || 0;
-      items.push({
-        id: `fab-${file.id}`,
-        label: `${file.name} (x${file.quantity}) - Gia công`,
-        category: 'cutting',
-        baseCost: fabCost,
-        adjustedCost: fabCost,
-        markup: 0,
-        isEditable: true,
-      });
-      groupFabCost += fabCost;
+      const strokes =
+        file.sheetMetalMeta?.manualBendStrokesOverride !== undefined
+          ? file.sheetMetalMeta.manualBendStrokesOverride
+          : file.sheetMetalMeta?.effectiveBendStrokes || 0;
+      const rawBend = Math.max(0, file.bendingCost || 0);
+
+      if (rawBend > 0) {
+        const bendCost =
+          fabCost > 0
+            ? Math.round(Math.min(fabCost, rawBend) * 100) / 100
+            : Math.round(rawBend * 100) / 100;
+        const cutCost =
+          fabCost > 0 ? Math.max(0, Math.round((fabCost - bendCost) * 100) / 100) : 0;
+
+        items.push({
+          id: `fab-${file.id}`,
+          label: `${file.name} (x${file.quantity}) - Gia công cắt`,
+          category: 'cutting',
+          baseCost: cutCost,
+          adjustedCost: cutCost,
+          markup: 0,
+          isEditable: true,
+        });
+        items.push({
+          id: `bend-${file.id}`,
+          label: `${file.name} (x${file.quantity}) - Công chấn${strokes > 0 ? ` (${strokes} nhát)` : ''}`,
+          category: 'bending',
+          baseCost: bendCost,
+          adjustedCost: bendCost,
+          markup: 0,
+          isEditable: true,
+        });
+        groupFabCost += cutCost + bendCost;
+      } else {
+        items.push({
+          id: `fab-${file.id}`,
+          label:
+            strokes > 0
+              ? `${file.name} (x${file.quantity}) - Gia công + ${strokes} chấn`
+              : `${file.name} (x${file.quantity}) - Gia công`,
+          category: 'cutting',
+          baseCost: fabCost,
+          adjustedCost: fabCost,
+          markup: 0,
+          isEditable: true,
+        });
+        groupFabCost += fabCost;
+      }
     }
 
     totalMaterialCost += materialCost;

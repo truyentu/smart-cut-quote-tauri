@@ -1,9 +1,10 @@
 /**
  * Reporting Repository
- * Aggregate queries for business analytics
+ * Aggregate queries for business analytics (with UTC-safe date filtering & modern QuoteSummary parsing)
  */
 
 import { query } from './connection';
+import { formatMonthKey, parseSqliteDateSafe } from '../services/miniErpHelpers';
 import type {
   RevenueKPIs,
   MonthlyRevenue,
@@ -13,241 +14,339 @@ import type {
   DateRange,
 } from '../types/reporting';
 
+interface RawQuoteRow {
+  id: string;
+  client_id: string | null;
+  status: string;
+  total: number;
+  data: string | null;
+  created_at: string | null;
+}
+
+function isInDateRange(createdAt: string | null | undefined, fromMs: number, toMs: number): boolean {
+  const parsed = parseSqliteDateSafe(createdAt);
+  if (!parsed) return false;
+  const ts = parsed.getTime();
+  return ts >= fromMs && ts <= toMs;
+}
+
+async function fetchNonDeletedQuotes(): Promise<RawQuoteRow[]> {
+  return query<RawQuoteRow>(`
+    SELECT id, client_id, status, total, data, created_at
+    FROM quotes
+    WHERE (deleted = 0 OR deleted IS NULL)
+  `);
+}
+
 /**
- * Get revenue KPIs for a date range
+ * Get revenue KPIs for a date range (UTC/UTC+7 safe)
  */
 export async function getRevenueKPIs(range: DateRange): Promise<RevenueKPIs> {
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
+  const fromMs = range.from.getTime();
+  const toMs = range.to.getTime();
+  const durationMs = Math.max(1, toMs - fromMs);
+  const prevFromMs = fromMs - durationMs;
 
-  // Current period stats
-  const rows = await query<{
-    total_revenue: number;
-    total_quotes: number;
-    accepted: number;
-    rejected: number;
-    sent: number;
-    avg_order: number;
-  }>(`
-    SELECT
-      COALESCE(SUM(CASE WHEN status = 'accepted' THEN total ELSE 0 END), 0) as total_revenue,
-      COUNT(*) as total_quotes,
-      SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END) as accepted,
-      SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) as rejected,
-      SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as sent,
-      COALESCE(AVG(CASE WHEN status = 'accepted' THEN total END), 0) as avg_order
-    FROM quotes
-    WHERE (deleted = 0 OR deleted IS NULL)
-      AND created_at >= ? AND created_at <= ?
-  `, [from, to]);
+  const allRows = await fetchNonDeletedQuotes();
 
-  // Previous period (same duration before from)
-  const durationMs = range.to.getTime() - range.from.getTime();
-  const prevFrom = new Date(range.from.getTime() - durationMs).toISOString();
+  let totalRevenue = 0;
+  let totalQuotes = 0;
+  let accepted = 0;
+  let rejected = 0;
+  let sent = 0;
+  let prevRevenue = 0;
 
-  const prevRows = await query<{ prev_revenue: number }>(`
-    SELECT COALESCE(SUM(CASE WHEN status = 'accepted' THEN total ELSE 0 END), 0) as prev_revenue
-    FROM quotes
-    WHERE (deleted = 0 OR deleted IS NULL)
-      AND created_at >= ? AND created_at < ?
-  `, [prevFrom, from]);
+  for (const row of allRows) {
+    const parsed = parseSqliteDateSafe(row.created_at);
+    if (!parsed) continue;
+    const ts = parsed.getTime();
+    const amount = Number(row.total) || 0;
 
-  const r = rows[0] || { total_revenue: 0, total_quotes: 0, accepted: 0, rejected: 0, sent: 0, avg_order: 0 };
-  const prevRevenue = prevRows[0]?.prev_revenue || 0;
-  const totalQuotes = r.total_quotes || 0;
-  const accepted = r.accepted || 0;
+    if (ts >= fromMs && ts <= toMs) {
+      totalQuotes += 1;
+      if (row.status === 'accepted') {
+        accepted += 1;
+        totalRevenue += amount;
+      } else if (row.status === 'rejected') {
+        rejected += 1;
+      } else if (row.status === 'sent') {
+        sent += 1;
+      }
+    } else if (ts >= prevFromMs && ts < fromMs) {
+      if (row.status === 'accepted') {
+        prevRevenue += amount;
+      }
+    }
+  }
 
   return {
-    totalRevenue: r.total_revenue,
+    totalRevenue,
     totalQuotes,
     quotesAccepted: accepted,
-    quotesRejected: r.rejected || 0,
-    quotesSent: r.sent || 0,
+    quotesRejected: rejected,
+    quotesSent: sent,
     conversionRate: totalQuotes > 0 ? (accepted / totalQuotes) * 100 : 0,
-    averageOrderValue: r.avg_order || 0,
+    averageOrderValue: accepted > 0 ? totalRevenue / accepted : 0,
     previousPeriodRevenue: prevRevenue,
-    revenueTrend: prevRevenue > 0
-      ? ((r.total_revenue - prevRevenue) / prevRevenue) * 100
-      : r.total_revenue > 0 ? 100 : 0,
+    revenueTrend:
+      prevRevenue > 0
+        ? ((totalRevenue - prevRevenue) / prevRevenue) * 100
+        : totalRevenue > 0
+          ? 100
+          : 0,
   };
 }
 
 /**
- * Get monthly revenue data for chart
+ * Get monthly revenue data for chart (UTC/UTC+7 safe)
  */
 export async function getMonthlyRevenue(range: DateRange): Promise<MonthlyRevenue[]> {
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
+  const fromMs = range.from.getTime();
+  const toMs = range.to.getTime();
+  const allRows = await fetchNonDeletedQuotes();
 
-  const rows = await query<{
-    month: string;
-    revenue: number;
-    quote_count: number;
-    accepted_count: number;
-  }>(`
-    SELECT
-      strftime('%Y-%m', created_at) as month,
-      COALESCE(SUM(CASE WHEN status = 'accepted' THEN total ELSE 0 END), 0) as revenue,
-      COUNT(*) as quote_count,
-      SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END) as accepted_count
-    FROM quotes
-    WHERE (deleted = 0 OR deleted IS NULL)
-      AND created_at >= ? AND created_at <= ?
-    GROUP BY strftime('%Y-%m', created_at)
-    ORDER BY month ASC
-  `, [from, to]);
+  const bucketMap = new Map<
+    string,
+    { revenue: number; quoteCount: number; acceptedCount: number }
+  >();
 
-  return rows.map(r => ({
-    month: r.month,
-    monthLabel: formatMonthLabel(r.month),
-    revenue: r.revenue,
-    quoteCount: r.quote_count,
-    acceptedCount: r.accepted_count,
-  }));
+  for (const row of allRows) {
+    const parsed = parseSqliteDateSafe(row.created_at);
+    if (!parsed) continue;
+    const ts = parsed.getTime();
+    if (ts < fromMs || ts > toMs) continue;
+
+    const month = formatMonthKey(parsed);
+    const existing = bucketMap.get(month) || { revenue: 0, quoteCount: 0, acceptedCount: 0 };
+    existing.quoteCount += 1;
+    if (row.status === 'accepted') {
+      existing.acceptedCount += 1;
+      existing.revenue += Number(row.total) || 0;
+    }
+    bucketMap.set(month, existing);
+  }
+
+  return Array.from(bucketMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, stats]) => ({
+      month,
+      monthLabel: formatMonthLabel(month),
+      revenue: stats.revenue,
+      quoteCount: stats.quoteCount,
+      acceptedCount: stats.acceptedCount,
+    }));
 }
 
 /**
  * Get quote status breakdown for pie chart
  */
 export async function getQuoteStatusBreakdown(range: DateRange): Promise<QuoteStatusBreakdown[]> {
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
+  const fromMs = range.from.getTime();
+  const toMs = range.to.getTime();
+  const allRows = await fetchNonDeletedQuotes();
 
-  const rows = await query<{
-    status: string;
-    count: number;
-    total_value: number;
-  }>(`
-    SELECT
+  const statusMap = new Map<string, { count: number; totalValue: number }>();
+  let totalCount = 0;
+
+  for (const row of allRows) {
+    if (!isInDateRange(row.created_at, fromMs, toMs)) continue;
+    totalCount += 1;
+    const key = row.status || 'draft';
+    const existing = statusMap.get(key) || { count: 0, totalValue: 0 };
+    existing.count += 1;
+    existing.totalValue += Number(row.total) || 0;
+    statusMap.set(key, existing);
+  }
+
+  return Array.from(statusMap.entries())
+    .sort((a, b) => b[1].count - a[1].count)
+    .map(([status, stats]) => ({
       status,
-      COUNT(*) as count,
-      COALESCE(SUM(total), 0) as total_value
-    FROM quotes
-    WHERE (deleted = 0 OR deleted IS NULL)
-      AND created_at >= ? AND created_at <= ?
-    GROUP BY status
-    ORDER BY count DESC
-  `, [from, to]);
-
-  const totalCount = rows.reduce((sum, r) => sum + r.count, 0);
-
-  return rows.map(r => ({
-    status: r.status,
-    count: r.count,
-    percentage: totalCount > 0 ? (r.count / totalCount) * 100 : 0,
-    totalValue: r.total_value,
-  }));
+      count: stats.count,
+      percentage: totalCount > 0 ? (stats.count / totalCount) * 100 : 0,
+      totalValue: stats.totalValue,
+    }));
 }
 
 /**
- * Get material usage breakdown
- * Parses the JSON `data` column from quotes to extract material info
+ * Get material usage breakdown.
+ * Reads modern `summary.materialCostsByType` first, then falls back to `files` or legacy `data.parts`.
  */
 export async function getMaterialUsage(range: DateRange): Promise<MaterialUsageData[]> {
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
+  const fromMs = range.from.getTime();
+  const toMs = range.to.getTime();
+  const allRows = await fetchNonDeletedQuotes();
 
-  // Get accepted quotes with their data blobs
-  const rows = await query<{ data: string; total: number }>(`
-    SELECT data, total
-    FROM quotes
-    WHERE (deleted = 0 OR deleted IS NULL)
-      AND status = 'accepted'
-      AND data IS NOT NULL
-      AND created_at >= ? AND created_at <= ?
-  `, [from, to]);
-
-  // Aggregate material usage from quote data JSON
   const materialMap = new Map<string, MaterialUsageData>();
 
-  for (const row of rows) {
+  const addEntry = (
+    materialName: string,
+    grade: string,
+    thickness: number,
+    sheetCount: number,
+    totalArea: number,
+    totalCost: number,
+  ) => {
+    const key = `${materialName.toLowerCase()}_${grade.toLowerCase()}_${thickness}`;
+    const existing = materialMap.get(key) || {
+      materialName,
+      grade,
+      thickness,
+      sheetCount: 0,
+      totalArea: 0,
+      totalCost: 0,
+      percentage: 0,
+    };
+    existing.sheetCount += sheetCount;
+    existing.totalArea += totalArea;
+    existing.totalCost += totalCost;
+    materialMap.set(key, existing);
+  };
+
+  for (const row of allRows) {
+    if (row.status !== 'accepted' || !row.data) continue;
+    if (!isInDateRange(row.created_at, fromMs, toMs)) continue;
+
     try {
       const data = JSON.parse(row.data);
-      if (!data.parts || !Array.isArray(data.parts)) continue;
 
-      for (const part of data.parts) {
-        const matName = part.material_name || part.materialName || 'Unknown';
-        const grade = part.material_grade || part.materialGrade || '';
-        const thickness = part.thickness || 0;
-        const key = `${matName}_${grade}_${thickness}`;
+      // 1. Modern QuoteSummary.materialCostsByType
+      const byType = data?.summary?.materialCostsByType;
+      if (Array.isArray(byType) && byType.length > 0) {
+        const isCustomerSupplied = Boolean(data?.summary?.customerSuppliedMaterial);
+        for (const item of byType) {
+          const matName = item.materialGroup || item.materialName || 'Unknown';
+          const grade = item.grade || '';
+          const thickness = Number(item.thickness) || 0;
+          const areaM2 = Math.max(0, Number(item.area) || 0);
+          const sheetAreaM2 =
+            item.stripWidth && item.stripHeight
+              ? (Number(item.stripWidth) * Number(item.stripHeight)) / 1_000_000
+              : 2.9768; // 1220x2440 default
+          const sheets = areaM2 > 0 ? Math.max(1, Math.ceil(areaM2 / Math.max(0.5, sheetAreaM2))) : 1;
+          const cost = isCustomerSupplied ? 0 : Math.max(0, Number(item.totalCost) || 0);
+          addEntry(matName, grade, thickness, sheets, areaM2, cost);
+        }
+        continue;
+      }
 
-        const existing = materialMap.get(key) || {
-          materialName: matName,
-          grade,
-          thickness,
-          sheetCount: 0,
-          totalArea: 0,
-          totalCost: 0,
-          percentage: 0,
-        };
+      // 2. Modern `files` array fallback (if materialCostsByType wasn't stored)
+      if (Array.isArray(data?.files) && data.files.length > 0) {
+        for (const f of data.files) {
+          const matName = f.material?.name || f.materialGroup || 'Unknown';
+          const grade = f.material?.grade || f.materialGrade || '';
+          const thickness = Number(f.material?.thickness ?? f.materialThickness) || 0;
+          const qty = Math.max(1, Number(f.quantity) || 1);
+          const partAreaMm2 = Number(f.metadata?.area) || 0;
+          const areaM2 = (partAreaMm2 / 1_000_000) * qty;
+          addEntry(matName, grade, thickness, Math.max(1, Math.ceil(areaM2 / 2.9768)), areaM2, 0);
+        }
+        continue;
+      }
 
-        existing.sheetCount += part.sheet_count || part.sheetCount || 1;
-        existing.totalArea += part.area || 0;
-        existing.totalCost += part.material_cost || part.materialCost || 0;
-        materialMap.set(key, existing);
+      // 3. Legacy `data.parts` fallback
+      if (Array.isArray(data?.parts) && data.parts.length > 0) {
+        for (const part of data.parts) {
+          const matName = part.material_name || part.materialName || part.material?.name || 'Unknown';
+          const grade = part.material_grade || part.materialGrade || part.material?.grade || '';
+          const thickness = Number(part.thickness ?? part.material?.thickness) || 0;
+          const sheets = Number(part.sheet_count || part.sheetCount) || 1;
+          const area = Number(part.area) || 0;
+          const cost = Number(part.material_cost || part.materialCost || part.costs?.material) || 0;
+          addEntry(matName, grade, thickness, sheets, area, cost);
+        }
       }
     } catch {
-      // Skip invalid JSON
+      // Skip malformed JSON
     }
   }
 
   const materials = Array.from(materialMap.values());
   const totalCost = materials.reduce((sum, m) => sum + m.totalCost, 0);
+  const totalArea = materials.reduce((sum, m) => sum + m.totalArea, 0);
 
-  // Calculate percentages
   for (const m of materials) {
-    m.percentage = totalCost > 0 ? (m.totalCost / totalCost) * 100 : 0;
+    m.percentage =
+      totalCost > 0
+        ? (m.totalCost / totalCost) * 100
+        : totalArea > 0
+          ? (m.totalArea / totalArea) * 100
+          : 0;
   }
 
-  return materials.sort((a, b) => b.totalCost - a.totalCost);
+  return materials.sort((a, b) => b.totalCost - a.totalCost || b.totalArea - a.totalArea);
 }
 
 /**
- * Get top clients by revenue
+ * Get top clients by revenue (UTC/UTC+7 safe)
  */
 export async function getTopClients(range: DateRange, limit: number = 10): Promise<TopClientData[]> {
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
+  const fromMs = range.from.getTime();
+  const toMs = range.to.getTime();
 
-  const rows = await query<{
-    client_id: string;
-    company_name: string;
-    phone: string;
-    total_quotes: number;
-    accepted_quotes: number;
-    total_revenue: number;
-    last_quote_date: string;
-  }>(`
-    SELECT
-      c.id as client_id,
-      COALESCE(c.company_name, 'Unknown') as company_name,
-      COALESCE(c.phone, '') as phone,
-      COUNT(q.id) as total_quotes,
-      SUM(CASE WHEN q.status = 'accepted' THEN 1 ELSE 0 END) as accepted_quotes,
-      COALESCE(SUM(CASE WHEN q.status = 'accepted' THEN q.total ELSE 0 END), 0) as total_revenue,
-      MAX(q.created_at) as last_quote_date
-    FROM clients c
-    INNER JOIN quotes q ON q.client_id = c.id
-    WHERE (q.deleted = 0 OR q.deleted IS NULL)
-      AND q.created_at >= ? AND q.created_at <= ?
-    GROUP BY c.id
-    ORDER BY total_revenue DESC
-    LIMIT ?
-  `, [from, to, limit]);
+  const [quotes, clients] = await Promise.all([
+    fetchNonDeletedQuotes(),
+    query<{ id: string; company_name: string; phone: string | null }>(
+      'SELECT id, company_name, phone FROM clients',
+    ),
+  ]);
 
-  return rows.map(r => ({
-    clientId: r.client_id,
-    clientName: r.company_name,
-    phone: r.phone,
-    totalQuotes: r.total_quotes,
-    acceptedQuotes: r.accepted_quotes,
-    totalRevenue: r.total_revenue,
-    lastQuoteDate: r.last_quote_date,
-  }));
+  const clientLookup = new Map(clients.map((c) => [c.id, c]));
+  const agg = new Map<string, TopClientData>();
+
+  for (const q of quotes) {
+    if (!isInDateRange(q.created_at, fromMs, toMs)) continue;
+
+    let clientId = q.client_id || '';
+    let clientName = '';
+    let phone = '';
+
+    if (clientId && clientLookup.has(clientId)) {
+      const c = clientLookup.get(clientId)!;
+      clientName = c.company_name || 'Unknown';
+      phone = c.phone || '';
+    } else if (q.data) {
+      try {
+        const parsed = JSON.parse(q.data);
+        clientName = parsed?.client?.company || parsed?.client?.name || 'Unknown';
+        phone = parsed?.client?.phone || '';
+        clientId = parsed?.client?.id || `inline_${clientName}`;
+      } catch {
+        clientName = 'Unknown';
+        clientId = `inline_${q.id}`;
+      }
+    } else {
+      continue;
+    }
+
+    const existing = agg.get(clientId) || {
+      clientId,
+      clientName,
+      phone,
+      totalQuotes: 0,
+      acceptedQuotes: 0,
+      totalRevenue: 0,
+      lastQuoteDate: q.created_at || '',
+    };
+
+    existing.totalQuotes += 1;
+    if (q.status === 'accepted') {
+      existing.acceptedQuotes += 1;
+      existing.totalRevenue += Number(q.total) || 0;
+    }
+    if ((q.created_at || '') > existing.lastQuoteDate) {
+      existing.lastQuoteDate = q.created_at || '';
+    }
+    agg.set(clientId, existing);
+  }
+
+  return Array.from(agg.values())
+    .sort((a, b) => b.totalRevenue - a.totalRevenue)
+    .slice(0, limit);
 }
 
 /**
- * Fetch full business report for a date range
+ * Fetch full legacy business report for a date range
  */
 export async function getBusinessReport(range: DateRange) {
   const [kpis, monthlyRevenue, quoteBreakdown, materialUsage, topClients] = await Promise.all([
@@ -261,7 +360,6 @@ export async function getBusinessReport(range: DateRange) {
   return { period: range, kpis, monthlyRevenue, quoteBreakdown, materialUsage, topClients };
 }
 
-// Helper
 function formatMonthLabel(yyyymm: string): string {
   const [year, month] = yyyymm.split('-');
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

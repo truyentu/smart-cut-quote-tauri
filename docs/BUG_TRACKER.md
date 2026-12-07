@@ -1,0 +1,19 @@
+# MiniCAD bug tracker
+
+Latest preservation update,2026-11-23: old dev window67328 is absent from inventory/process inspection. Remaining Save v2 window132220 exposes Drawing1 only; native Export successfully preserved its7-entity geometry/styles in a unique copy. Independent readback7groups PASS. This does not recover the previous dirty tab registry/revisions/history. Save v2 remains open and port1420 stays disconnected. See [remaining acceptance](results/mini-cad-mvp/REMAINING-ACCEPTANCE-2026-11-23.md). Existing development profile now verifies200; revised-writer Export/reopen remains unaccepted in a fresh isolated session.
+
+## DEV-HMR-01 — workspace registry resets during dev hot reload
+
+- Status: **FIX IMPLEMENTED / AUTOMATED PASS / NATIVE GUI ACCEPTANCE OPEN**, updated 2026-11-23; impacts unsaved QA sessions. See [fix report](results/mini-cad-mvp/DEV-HMR-SESSION-2026-11-23.md).
+- Environment: existing native `smart-cut-quote-dev.exe`, WebView at `http://localhost:1420/cad`, old window67328; Vite dev source updated in `dxfDocument.ts` / `dxfStyles.ts`.
+- Observed sequence: seven tabs including dirty drawings visible immediately after the edit; after hot reload settles, only Drawing1 remains while active seven-entity geometry is still visible. Open in that old instance creates a new tab but returns `CAD workspace is detached`. Fresh process Open succeeds.
+- Expected: module reload retains consistent workspace/session ownership and dirty documents/history, or protects unsaved state before reinitialization. File Open must target an attached workspace.
+- Impact: previous unsaved tab revisions/history are not certified recovered. Source drawings and prior exported files are unchanged. No claim about production reload behavior.
+- Evidence: `debug_output/cad-mvp/resource-handles-20261123/observations.json`, labels `post-source-change-baseline`, `fixture-open-reobserve`, `fresh-document-settled`; `native-outcome.json`.
+- Root cause reproduced in isolated actual Vite HMR: re-evaluation creates fresh module-local workspace/tab/attachment state and layer metadata WeakMap while mounted components and retained commands still use the previous state. Pre-fix harness has six failures / one pass, including `CAD workspace is detached`.
+- Fix: `workspaceSession.ts` retains a shared state object through eager `import.meta.hot.data` caching; `layerDocument.ts` retains its WeakMap and revision counter the same way. Re-evaluation advances context/version; guarded data access also supports Vitest's data-less HMR stub. Module functions still re-evaluate; source/receipts/history are not serialized or recreated.
+- Verification: repeatable `node smart-cut-quote/scripts/test-cad-hmr.mjs` passes21checks using real Vite7 HMR, including repeated module updates, two dirty tabs, layer/history identity, source/receipt/handoff, subscribers, detach/reattach and New/Open/Close. Integrated full MiniCAD552/47files, typecheck and frontend build PASS. Evidence: `debug_output/cad-mvp/dev-hmr-20261123/`.
+- GUI boundary: Computer Use stopped because it could not verify whether the current Chrome URL was allowed. No browser input or alternate transport followed. Actual native/browser React Fast Refresh acceptance remains open; automated HMR and existing React tab lifecycle tests do not replace that observation.
+- Current preservation: only confirmed live project Vite11412/port1420 was stopped before integration, so it cannot push further updates into existing native windows. No native app process was stopped and port1420 was not restarted. The temporary isolated port1425 server was stopped too. Exact old dirty revisions are still not recovered; do not restart/reload the old session to apply this fix without preserving its remaining state first.
+
+Detailed outcome: [resource identity report](results/mini-cad-mvp/RESOURCE-HANDLES-2026-11-23.md).

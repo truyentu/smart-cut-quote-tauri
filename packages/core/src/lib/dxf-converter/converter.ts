@@ -22,9 +22,12 @@ import {
   isClosedEntity,
 } from './dxfParser';
 import { buildContours, validateContours } from './contourBuilder';
+import { isNonCuttingSheetMetalLayer } from './lineClassifier';
 import {
   arcToPoints,
   circleToPoints,
+  ellipseToPoints,
+  polylineToPoints,
   splineToPoints,
   calculateBoundingBox,
 } from './geometryUtils';
@@ -274,12 +277,15 @@ export async function convertDxfToJson(
         'ARC',
         'LWPOLYLINE',
         'POLYLINE',
+        'ELLIPSE',
         'SPLINE',
       ];
       const typeFilteredEntities = filterEntitiesByType(allEntities, supportedTypes);
 
-      // Filter out entities on annotation/text/dimension layers
-      const layerFilteredEntities = filterOutAnnotationLayers(typeFilteredEntities);
+      // Filter out entities on annotation/text/dimension layers + non-cutting sheet-metal layers (BEND*, COUNTERSINK_MARK, FORMING_MARK)
+      const layerFilteredEntities = filterOutAnnotationLayers(typeFilteredEntities).filter(
+        (e) => !isNonCuttingSheetMetalLayer(e.layer)
+      );
 
       // Filter out annotation line types (centerlines, hidden lines, etc.)
       // These are not actual geometry, just drafting annotations
@@ -692,35 +698,13 @@ function entityToPoints(
     case 'LWPOLYLINE':
     case 'POLYLINE': {
       const polyEntity = entity as DxfPolylineEntity;
-      polyEntity.vertices.forEach((vertex) => {
-        points.push([vertex.x, vertex.y]);
-      });
-
-      // Handle bulge (arc segments) in LWPOLYLINE
-      if (polyEntity.vertices.some((v) => v.bulge !== undefined && v.bulge !== 0)) {
-        console.warn(
-          'LWPOLYLINE with bulge detected - bulge handling not yet implemented'
-        );
-      }
+      points.push(...polylineToPoints(polyEntity, arcSegments));
       break;
     }
 
     case 'ELLIPSE': {
       const ellipseEntity = entity as DxfEllipseEntity;
-      console.warn('ELLIPSE entity detected - converting to approximate circle');
-      const ellipsePoints = circleToPoints(
-        {
-          center: ellipseEntity.center,
-          radius: ellipseEntity.majorAxisEndPoint
-            ? Math.sqrt(
-                Math.pow(ellipseEntity.majorAxisEndPoint.x, 2) +
-                  Math.pow(ellipseEntity.majorAxisEndPoint.y, 2)
-              )
-            : 10,
-        },
-        arcSegments
-      );
-      points.push(...ellipsePoints);
+      points.push(...ellipseToPoints(ellipseEntity, Math.max(32, arcSegments * 2)));
       break;
     }
 

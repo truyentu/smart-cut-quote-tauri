@@ -1,0 +1,25 @@
+# Mini CAD source-loaded layers and appearance — 2026-11-22
+
+**MVP-INVENTORY-02 passes within the qualified planar-mm DXF profile.** The original matrix now has 15 PASS and 15 NOT_RUN. All 46 full contracts, native DWG preservation and production Save remain unaccepted. [Plan](../../plan-mini-cad-source-layer-acceptance.md) · [Master](../../plan-mini-cad-completion.md).
+
+Evidence: `debug_output/cad-mvp/source-layers-20261122/`. No product source, deployed artifact, license, security or native P0 changes. The existing app HWND525134 uses the verified development EXE and localhost assets. Capture region is 1073×932; actual client dimensions and DPI are not asserted.
+
+Four additive inputs in `fixtures-qualified/` derive from the retained four-type fixture, with current layer `0`. Each was qualified through the actual `inspectDxf` → `writeDxfCopy` → reopen functions before native Open: **4/4 evidence-only probes passed**, comparing all four entities, layer document, current layer, raw style and effective eligibility. These are in-memory writer checks, not native destination publication or independent CAD acceptance.
+
+| Source-loaded condition | Actual native result |
+| --- | --- |
+| CUT Off: flags 0, ACI -1 | Inventory admits four entities/two layers. Layer Manager shows CUT Off, not Frozen/Locked; current `0`. Only LINE is visible. `ALL` selects one LINE, Start 10,20 / End 50,20; total remains four and Undo stays disabled. |
+| CUT Frozen: flags 1, ACI 1 | CUT remains On and Frozen, not Locked; current `0`. Four entities retained. `ALL` selects only the visible LINE with unchanged endpoints; no transaction. |
+| CUT Locked: flags 4, ACI 1 | CUT On, not Frozen, Locked; current `0`. CIRCLE remains visible and inspectable at Center 95,35 / Radius 12. Move and Copy each refuse with “Không thay đổi đối tượng nào”; four entities, one selected, clean, Undo disabled. |
+| LINE raw ByBlock: ACI 0, BYBLOCK, weight -2 | Four entities/two layers admitted. Selected LINE shows `ByBlock (preserved)` for color, linetype and lineweight. Effective color explicitly says `ByBlock · chưa resolve`; no resolved-color claim. |
+| Unsupported DOTTED resource | Retained final-local observation 105 shows `DXF layer/style: linetype chưa hỗ trợ` and only Keep; observation 106 restores the clean source. Fixture contains DOTTED and its hash remains pinned. This branch was not replayed here. |
+
+Every qualified input was opened through the real picker, inspected at inventory and explicitly confirmed. Each disposable tab closed cleanly without export or persistence. The original tab is restored with four entities, zero selected, current CUT, two layers, 635% zoom, Select idle, empty input, Undo disabled and Redo enabled. Properties remains open and scrolled. Source SHA remains `7022f26a52d1d668db97b367d9e2d142dfb6a39699759fbed6a23f58da72905e`.
+
+49 ordered observations, 41 exact input callbacks and 36 uniquely named screenshot files (35 distinct image contents) are retained. `actions.json` records pre/post observation numbers and outcomes. Early typing immediately after closing Layer Manager did not enter ALL because the command field lacked focus; no selection changed. Explicit field focus then produced the observed ALL value and correct selection. An initial circle-edge click missed; a fresh top-edge click selected the inspected CIRCLE. These attempts remain in the ledger.
+
+The first fixture generator split DXF text at every line containing `0`, including values. Its intended substitutions did not occur; all four qualification probes failed. Those inputs and failure logs remain under `fixtures/` and `fixture-policy.*`. The corrected generator respects code/value pairs, writes separate qualified files and passes all four probes. Only qualified files reached native Open. The first audit also incorrectly expected literal DOTTED in the UI error; the corrected assertion checks the actual UI message and the source resource separately. No product defect was inferred from these evidence-helper errors.
+
+`verification.json` checks 372 source, 29 native build, 551 protected and 15 older pins; HEAD/index; clean R42 native worktree; original and additive inputs; old/current executables; retained outputs; served assets; previous verification and input images; review manifest/files/ZIP; unique image paths; action ledger; matrix and exact historical status suffix. No new selected output or staging file exists. Whole-product tests/build were not repeated because product bytes are unchanged; previous 507 Mini CAD tests/build checks and serial 654 PASS/28 known database-init failures keep their original scope.
+
+Remaining original cases: stale Open, lifecycle/view, selection 1/2, snap 1, cancellation, Copy, Delete, history 1, eligibility, export 1/2/3 and close. Selected publication still requires the existing license service; actual database/Apply/restart/fault R+1, standalone/clean-machine release and independent DWG corpus/private-context/regeneration/loaded graph/Save evidence remain incomplete. The user has no additional CAD environment; local Rust is available. The master objective continues.
