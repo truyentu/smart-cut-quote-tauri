@@ -10,11 +10,14 @@ import {
   Box,
   TextField,
   Button,
+  Chip,
   Typography,
   Paper,
   Divider,
 } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
 import MaterialSelector from './MaterialSelector';
 import type { SplitPreviewMaterial } from '../../lib/dxf-converter/types';
@@ -61,6 +64,12 @@ interface PartConfigurationPanelProps {
 
   /** Workshop quick material selection preferences */
   selectionPrefs?: MaterialSelectionPrefs;
+
+  /** Auto-save material & quantity edits immediately without requiring an Apply click */
+  autoSave?: boolean;
+
+  /** Whether another part follows the current one (shows compact Next Part button when autoSave is on) */
+  hasNextPart?: boolean;
 }
 
 export default function PartConfigurationPanel({
@@ -75,8 +84,11 @@ export default function PartConfigurationPanel({
   isValid: isValidProp,
   isLoading = false,
   selectionPrefs,
+  autoSave = true,
+  hasNextPart = false,
 }: PartConfigurationPanelProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const isVi = language === 'vi';
   const [quantityDraft, setQuantityDraft] = useState<string>(String(quantity));
 
   useEffect(() => {
@@ -194,21 +206,50 @@ export default function PartConfigurationPanel({
           />
         </Box>
 
-        {/* Apply Buttons */}
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          <Button
-            variant="contained"
-            color="primary"
-            onClick={onApply}
-            disabled={!isValid || isLoading}
-            startIcon={<CheckIcon />}
-            sx={{
-              minWidth: { xs: 120, xl: 140 },
-              height: 40,
-            }}
-          >
-            {isLoading ? t.splitPreview.applying : t.splitPreview.applyToPart}
-          </Button>
+        {/* Apply / Auto-Save Status */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          {autoSave ? (
+            <>
+              {isValid && (
+                <Chip
+                  size="small"
+                  icon={<CheckCircleOutlineIcon sx={{ fontSize: '16px !important' }} />}
+                  label={isVi ? 'Đã tự lưu' : 'Auto-saved'}
+                  color="success"
+                  variant="outlined"
+                  data-testid="part-config-autosaved-chip"
+                  sx={{ fontWeight: 600, height: 32, bgcolor: '#f0fdf4' }}
+                />
+              )}
+              {hasNextPart && (
+                <Button
+                  variant="outlined"
+                  color="primary"
+                  size="small"
+                  onClick={onApply}
+                  disabled={!isValid || isLoading}
+                  endIcon={<ArrowForwardIcon />}
+                  sx={{ height: 36, textTransform: 'none', fontWeight: 600 }}
+                >
+                  {isVi ? 'Part tiếp theo' : 'Next Part'}
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button
+              variant="contained"
+              color="primary"
+              onClick={onApply}
+              disabled={!isValid || isLoading}
+              startIcon={<CheckIcon />}
+              sx={{
+                minWidth: { xs: 120, xl: 140 },
+                height: 40,
+              }}
+            >
+              {isLoading ? t.splitPreview.applying : t.splitPreview.applyToPart}
+            </Button>
+          )}
 
           {onApplyToAll && totalPartsCount > 1 && (
             <Button
@@ -218,7 +259,7 @@ export default function PartConfigurationPanel({
               disabled={!hasValidMaterial || isLoading}
               startIcon={<DoneAllIcon />}
               sx={{
-                height: 40,
+                height: autoSave ? 36 : 40,
               }}
             >
               {t.splitPreview.applyToAll} ({totalPartsCount})

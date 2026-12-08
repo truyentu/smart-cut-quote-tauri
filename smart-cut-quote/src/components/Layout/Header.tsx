@@ -16,6 +16,7 @@ import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import MenuIcon from '@mui/icons-material/Menu';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useI18n } from '../../i18n';
+import SmartHintTooltip from '../Common/SmartHintTooltip';
 import { isWebPlatform } from '../../platform';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import LanguageToggle from './LanguageToggle';
@@ -481,13 +482,7 @@ export default function Header({
               </Tooltip>
             )}
             {!webMode && !session && (
-              <Tooltip
-                title={
-                  language === 'vi'
-                    ? 'Tùy chọn đăng nhập để đồng bộ báo giá hai chiều với SmartCut Web SaaS (không bắt buộc)'
-                    : 'Optionally sign in to sync quotes two-way with SmartCut Web SaaS'
-                }
-              >
+              <SmartHintTooltip hintId="header.desktopAccount" placement="bottom">
                 <Button
                   size="small"
                   variant="outlined"
@@ -499,15 +494,9 @@ export default function Header({
                 >
                   {language === 'vi' ? 'Đồng bộ Đám mây' : 'Cloud Sync'}
                 </Button>
-              </Tooltip>
+              </SmartHintTooltip>
             )}
-            <Tooltip
-              title={
-                language === 'vi'
-                  ? 'Góp ý, yêu cầu tính năng hoặc báo lỗi'
-                  : 'Send feedback, feature request, or bug report'
-              }
-            >
+            <SmartHintTooltip hintId="header.feedback" placement="bottom">
               <Button
                 size="small"
                 variant="outlined"
@@ -519,7 +508,7 @@ export default function Header({
               >
                 {language === 'vi' ? 'Góp ý' : 'Feedback'}
               </Button>
-            </Tooltip>
+            </SmartHintTooltip>
             {isWebGuest || isWebPendingZalo ? null : webMode &&
             licenseState?.state === 'Trial' &&
             !displayUsage.unlimited ? (
@@ -551,17 +540,19 @@ export default function Header({
             {session && (
               <>
                 <AccountNotificationBell onOpenAccount={() => setAccountOpen(true)} />
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="inherit"
-                  startIcon={<AccountCircleOutlinedIcon fontSize="small" />}
-                  onClick={() => setAccountOpen(true)}
-                  data-testid="saas-open-account-btn"
-                  sx={{ py: 0.25, px: 1, minWidth: 'auto', whiteSpace: 'nowrap' }}
-                >
-                  {language === 'vi' ? 'Tài khoản' : 'Account'}
-                </Button>
+                <SmartHintTooltip hintId="header.account" placement="bottom">
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="inherit"
+                    startIcon={<AccountCircleOutlinedIcon fontSize="small" />}
+                    onClick={() => setAccountOpen(true)}
+                    data-testid="saas-open-account-btn"
+                    sx={{ py: 0.25, px: 1, minWidth: 'auto', whiteSpace: 'nowrap' }}
+                  >
+                    {language === 'vi' ? 'Tài khoản' : 'Account'}
+                  </Button>
+                </SmartHintTooltip>
               </>
             )}
             {!isTablet && (

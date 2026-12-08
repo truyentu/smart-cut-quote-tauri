@@ -11,7 +11,6 @@ import {
   ListItemText,
   Divider,
   Typography,
-  Tooltip,
 } from '@mui/material';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -21,8 +20,9 @@ import AssessmentIcon from '@mui/icons-material/Assessment';
 import SettingsIcon from '@mui/icons-material/Settings';
 import ArchitectureIcon from '@mui/icons-material/Architecture';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useQuoteStore } from '../../stores/quoteStore';
 import { useI18n } from '../../i18n';
+import SmartHintTooltip from '../Common/SmartHintTooltip';
+import type { WorkflowNavId } from '../../data/workflowHints';
 
 export interface SidebarProps {
   onNavigate?: () => void;
@@ -33,16 +33,21 @@ export default function Sidebar({ onNavigate, expandedDrawer = false }: SidebarP
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
-  const currentStage = useQuoteStore((state) => state.currentStage);
 
-  const menuItems = [
-    { id: 0, label: t.sidebar.dashboard, icon: <DashboardIcon />, path: '/' },
-    { id: 6, label: 'Mini CAD', icon: <ArchitectureIcon />, path: '/cad' },
-    { id: 1, label: t.sidebar.fileUpload, icon: <UploadFileIcon />, path: '/upload' },
-    { id: 2, label: t.sidebar.partLibrary, icon: <LibraryBooksIcon />, path: '/library' },
-    { id: 3, label: t.sidebar.nesting, icon: <GridOnIcon />, path: '/nesting' },
-    { id: 4, label: t.sidebar.reports, icon: <AssessmentIcon />, path: '/reports' },
-    { id: 5, label: t.sidebar.settings, icon: <SettingsIcon />, path: '/settings' },
+  const menuItems: Array<{
+    id: number;
+    label: string;
+    icon: React.ReactNode;
+    path: string;
+    workflowNavId: WorkflowNavId;
+  }> = [
+    { id: 0, label: t.sidebar.dashboard, icon: <DashboardIcon />, path: '/', workflowNavId: 'nav.dashboard' },
+    { id: 6, label: 'Mini CAD', icon: <ArchitectureIcon />, path: '/cad', workflowNavId: 'nav.cad' },
+    { id: 1, label: t.sidebar.fileUpload, icon: <UploadFileIcon />, path: '/upload', workflowNavId: 'nav.upload' },
+    { id: 2, label: t.sidebar.partLibrary, icon: <LibraryBooksIcon />, path: '/library', workflowNavId: 'nav.library' },
+    { id: 3, label: t.sidebar.nesting, icon: <GridOnIcon />, path: '/nesting', workflowNavId: 'nav.nesting' },
+    { id: 4, label: t.sidebar.reports, icon: <AssessmentIcon />, path: '/reports', workflowNavId: 'nav.reports' },
+    { id: 5, label: t.sidebar.settings, icon: <SettingsIcon />, path: '/settings', workflowNavId: 'nav.settings' },
   ];
 
   const handleNavigation = (path: string, _stage: number) => {
@@ -95,7 +100,11 @@ export default function Sidebar({ onNavigate, expandedDrawer = false }: SidebarP
       <List>
         {menuItems.map((item) => (
           <ListItem key={item.id} disablePadding>
-            <Tooltip title={expandedDrawer ? '' : item.label} placement="right" arrow>
+            <SmartHintTooltip
+              workflowNavId={item.workflowNavId}
+              fallbackTitle={expandedDrawer ? undefined : item.label}
+              placement="right"
+            >
               <ListItemButton
                 selected={location.pathname === item.path}
                 onClick={() => handleNavigation(item.path, item.id)}
@@ -118,7 +127,7 @@ export default function Sidebar({ onNavigate, expandedDrawer = false }: SidebarP
                   sx={{ display: expandedDrawer ? 'block' : { xs: 'none', xl: 'block' } }}
                 />
               </ListItemButton>
-            </Tooltip>
+            </SmartHintTooltip>
           </ListItem>
         ))}
       </List>

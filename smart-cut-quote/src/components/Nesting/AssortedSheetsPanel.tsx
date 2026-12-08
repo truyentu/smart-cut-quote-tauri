@@ -26,6 +26,7 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import type { MaterialRemnant } from '@smart-cut/core/database';
 import { useI18n } from '../../i18n';
 import { finalizeNumericDraft, parseNumericDraft } from '../../utils/numericInputDraft';
+import SmartHintTooltip from '../Common/SmartHintTooltip';
 
 export interface AssortedSheetRow {
   id: string;
@@ -122,23 +123,25 @@ export default function AssortedSheetsPanel({
     >
       {/* Tier 1: Compact Toggle */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <FormControlLabel
-          sx={{ m: 0 }}
-          control={
-            <Switch
-              size="small"
-              color="warning"
-              checked={enabled}
-              onChange={(e) => handleToggle(e.target.checked)}
-              disabled={disabled}
-            />
-          }
-          label={
-            <Typography variant="body2" fontWeight={enabled ? 600 : 400}>
-              {t.nesting.assortedToggle}
-            </Typography>
-          }
-        />
+        <SmartHintTooltip hintId="nesting.remnantToggle" wrapDisabled placement="right">
+          <FormControlLabel
+            sx={{ m: 0 }}
+            control={
+              <Switch
+                size="small"
+                color="warning"
+                checked={enabled}
+                onChange={(e) => handleToggle(e.target.checked)}
+                disabled={disabled}
+              />
+            }
+            label={
+              <Typography variant="body2" fontWeight={enabled ? 600 : 400}>
+                {t.nesting.assortedToggle}
+              </Typography>
+            }
+          />
+        </SmartHintTooltip>
         {enabled && rows.length > 0 && (
           <Chip
             label={`${rows.reduce((s, r) => s + r.quantity, 0)} ${t.nesting.sheets.toLowerCase()}`}
@@ -362,22 +365,24 @@ export default function AssortedSheetsPanel({
           </Box>
 
           <Box>
-            <FormControlLabel
-              sx={{ m: 0 }}
-              control={
-                <Switch
-                  size="small"
-                  checked={allowStandardFallback}
-                  onChange={(e) => onToggleFallback(e.target.checked)}
-                  disabled={disabled}
-                />
-              }
-              label={
-                <Typography variant="caption" color="text.primary">
-                  {t.nesting.allowStandardFallback.replace('{size}', standardSizeLabel)}
-                </Typography>
-              }
-            />
+            <SmartHintTooltip hintId="nesting.autoFillStandard" wrapDisabled placement="right">
+              <FormControlLabel
+                sx={{ m: 0 }}
+                control={
+                  <Switch
+                    size="small"
+                    checked={allowStandardFallback}
+                    onChange={(e) => onToggleFallback(e.target.checked)}
+                    disabled={disabled}
+                  />
+                }
+                label={
+                  <Typography variant="caption" color="text.primary">
+                    {t.nesting.allowStandardFallback.replace('{size}', standardSizeLabel)}
+                  </Typography>
+                }
+              />
+            </SmartHintTooltip>
             {!allowStandardFallback && (
               <Typography variant="caption" color="warning.dark" sx={{ display: 'block', ml: 1 }}>
                 {t.nesting.finiteStockCheckHint}

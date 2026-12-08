@@ -27,6 +27,7 @@ import type { QuoteStatus, ProductionStatus } from '../types/quote';
 import { loadThreeSamplePartsIntoQuote } from '../services/guestSamplePartsService';
 import { openWebAuthModal, useWebGuestMode } from '../services/webGuestMode';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import SmartHintTooltip from '../components/Common/SmartHintTooltip';
 
 export default function Dashboard({
   readOnlyExpired = false,
@@ -372,16 +373,18 @@ export default function Dashboard({
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4">{t.dashboard.title}</Typography>
-        <Button
-          variant="contained"
-          color="primary"
-          startIcon={<AddIcon />}
-          onClick={handleNewQuote}
-          disabled={readOnlyExpired}
-          data-testid="dashboard-new-quote-btn"
-        >
-          {t.dashboard.newQuote}
-        </Button>
+        <SmartHintTooltip hintId="dashboard.newQuote" wrapDisabled placement="left">
+          <Button
+            variant="contained"
+            color="primary"
+            startIcon={<AddIcon />}
+            onClick={handleNewQuote}
+            disabled={readOnlyExpired}
+            data-testid="dashboard-new-quote-btn"
+          >
+            {t.dashboard.newQuote}
+          </Button>
+        </SmartHintTooltip>
       </Box>
 
       {/* Web SaaS Guest Quick-Start Card */}
@@ -416,38 +419,42 @@ export default function Dashboard({
               </Typography>
             </Box>
             <Stack direction="row" spacing={1} sx={{ flexShrink: 0, flexWrap: 'wrap' }} useFlexGap>
-              <Button
-                variant="contained"
-                color="warning"
-                startIcon={
-                  loadingSamples ? (
-                    <CircularProgress size={16} color="inherit" />
-                  ) : (
-                    <AutoFixHighIcon />
-                  )
-                }
-                disabled={loadingSamples}
-                onClick={() => void handleTrySampleParts()}
-                data-testid="dashboard-load-sample-parts-btn"
-                sx={{ fontWeight: 700 }}
-              >
-                {loadingSamples
-                  ? isVi
-                    ? 'Đang tải mẫu...'
-                    : 'Loading samples...'
-                  : isVi
-                    ? 'Tải 3 chi tiết mẫu chạy thử'
-                    : 'Load 3 Sample Parts'}
-              </Button>
-              <Button
-                variant="outlined"
-                color="primary"
-                startIcon={<ArchitectureIcon />}
-                onClick={() => navigate('/cad')}
-                data-testid="dashboard-open-minicad-btn"
-              >
-                {isVi ? 'Mở MiniCAD 2D' : 'Open MiniCAD 2D'}
-              </Button>
+              <SmartHintTooltip hintId="dashboard.loadSamples" wrapDisabled placement="bottom">
+                <Button
+                  variant="contained"
+                  color="warning"
+                  startIcon={
+                    loadingSamples ? (
+                      <CircularProgress size={16} color="inherit" />
+                    ) : (
+                      <AutoFixHighIcon />
+                    )
+                  }
+                  disabled={loadingSamples}
+                  onClick={() => void handleTrySampleParts()}
+                  data-testid="dashboard-load-sample-parts-btn"
+                  sx={{ fontWeight: 700 }}
+                >
+                  {loadingSamples
+                    ? isVi
+                      ? 'Đang tải mẫu...'
+                      : 'Loading samples...'
+                    : isVi
+                      ? 'Tải 3 chi tiết mẫu chạy thử'
+                      : 'Load 3 Sample Parts'}
+                </Button>
+              </SmartHintTooltip>
+              <SmartHintTooltip hintId="dashboard.openMiniCad" placement="bottom">
+                <Button
+                  variant="outlined"
+                  color="primary"
+                  startIcon={<ArchitectureIcon />}
+                  onClick={() => navigate('/cad')}
+                  data-testid="dashboard-open-minicad-btn"
+                >
+                  {isVi ? 'Mở MiniCAD 2D' : 'Open MiniCAD 2D'}
+                </Button>
+              </SmartHintTooltip>
               <Button
                 variant="outlined"
                 color="inherit"

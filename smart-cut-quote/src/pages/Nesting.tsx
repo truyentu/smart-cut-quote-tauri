@@ -51,6 +51,7 @@ import TuneIcon from '@mui/icons-material/Tune';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import GuestLockedPriceBadge from '../components/SaaS/GuestLockedPriceBadge';
+import SmartHintTooltip from '../components/Common/SmartHintTooltip';
 import {
   isWebGuestRestricted,
   openWebAuthModal,
@@ -1327,13 +1328,17 @@ export default function Nesting() {
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1, flexShrink: 0 }}>
         <Typography variant="h4">{t.nesting.title}</Typography>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={handleBack}>
-            {t.common.back}
-          </Button>
-          {nestingSvgUrl && (
-            <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={handleNext}>
-              {t.common.next}
+          <SmartHintTooltip hintId="nesting.back" placement="bottom">
+            <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={handleBack}>
+              {t.common.back}
             </Button>
+          </SmartHintTooltip>
+          {nestingSvgUrl && (
+            <SmartHintTooltip hintId="nesting.continueSummary" placement="bottom">
+              <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={handleNext}>
+                {t.common.next}
+              </Button>
+            </SmartHintTooltip>
           )}
         </Box>
       </Box>
@@ -1377,46 +1382,48 @@ export default function Nesting() {
             </Typography>
 
             {/* Tier 1A: 1-Click Standard Sheet Size Presets */}
-            <Box>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                {t.nesting.sheetPresets}
-              </Typography>
-              <Box sx={{ display: 'flex', gap: 0.6, flexWrap: 'wrap' }}>
-                {SHEET_PRESETS.map((preset) => {
-                  const isActive =
-                    !useAssortedSheets &&
-                    enableMultiBin === preset.multiBin &&
-                    stripHeight === preset.height &&
-                    sheetWidth === preset.width;
-                  return (
-                    <Chip
-                      key={preset.label}
-                      label={preset.label}
-                      size="small"
-                      color={isActive ? 'primary' : 'default'}
-                      variant={isActive ? 'filled' : 'outlined'}
-                      onClick={() => applySheetPreset(preset.height, preset.width, preset.multiBin)}
-                      disabled={loading}
-                    />
-                  );
-                })}
-                <Chip
-                  label={t.nesting.customCoil}
-                  size="small"
-                  color={!enableMultiBin && !useAssortedSheets && stripHeight === 6000 ? 'primary' : 'default'}
-                  variant={!enableMultiBin && !useAssortedSheets && stripHeight === 6000 ? 'filled' : 'outlined'}
-                  onClick={() => applySheetPreset(6000, sheetWidth, false)}
-                  disabled={loading}
-                />
+            <SmartHintTooltip hintId="nesting.sheetPresets" placement="right">
+              <Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                  {t.nesting.sheetPresets}
+                </Typography>
+                <Box sx={{ display: 'flex', gap: 0.6, flexWrap: 'wrap' }}>
+                  {SHEET_PRESETS.map((preset) => {
+                    const isActive =
+                      !useAssortedSheets &&
+                      enableMultiBin === preset.multiBin &&
+                      stripHeight === preset.height &&
+                      sheetWidth === preset.width;
+                    return (
+                      <Chip
+                        key={preset.label}
+                        label={preset.label}
+                        size="small"
+                        color={isActive ? 'primary' : 'default'}
+                        variant={isActive ? 'filled' : 'outlined'}
+                        onClick={() => applySheetPreset(preset.height, preset.width, preset.multiBin)}
+                        disabled={loading}
+                      />
+                    );
+                  })}
+                  <Chip
+                    label={t.nesting.customCoil}
+                    size="small"
+                    color={!enableMultiBin && !useAssortedSheets && stripHeight === 6000 ? 'primary' : 'default'}
+                    variant={!enableMultiBin && !useAssortedSheets && stripHeight === 6000 ? 'filled' : 'outlined'}
+                    onClick={() => applySheetPreset(6000, sheetWidth, false)}
+                    disabled={loading}
+                  />
+                </Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                  {useAssortedSheets
+                    ? `Đa khổ / Đề-xê (${assortedRows.length} loại phôi)`
+                    : enableMultiBin
+                    ? `Khổ tấm: ${stripHeight} × ${sheetWidth} mm (Cắt nhiều tấm)`
+                    : `Dải cuộn: cao ${stripHeight} mm`}
+                </Typography>
               </Box>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                {useAssortedSheets
-                  ? `Đa khổ / Đề-xê (${assortedRows.length} loại phôi)`
-                  : enableMultiBin
-                  ? `Khổ tấm: ${stripHeight} × ${sheetWidth} mm (Cắt nhiều tấm)`
-                  : `Dải cuộn: cao ${stripHeight} mm`}
-              </Typography>
-            </Box>
+            </SmartHintTooltip>
 
             {/* Tier 1B: Odd Sheets / Remnants Toggle */}
             <AssortedSheetsPanel
@@ -1440,27 +1447,29 @@ export default function Nesting() {
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                 {t.nesting.optimizationMode}
               </Typography>
-              <ToggleButtonGroup
-                exclusive
-                fullWidth
-                size="small"
-                value={nestingMode}
-                disabled={loading}
-                onChange={(_, val: 'quick' | 'production' | null) => {
-                  if (!val) return;
-                  setNestingMode(val);
-                  const presetSecs = val === 'production' ? 60 : 10;
-                  setTimeLimit(presetSecs);
-                  setTimeLimitDraft(String(presetSecs));
-                }}
-              >
-                <ToggleButton value="quick" sx={{ py: 0.45, fontSize: '0.76rem', textTransform: 'none' }}>
-                  Nhanh (~10s)
-                </ToggleButton>
-                <ToggleButton value="production" sx={{ py: 0.45, fontSize: '0.76rem', textTransform: 'none' }}>
-                  Tối ưu kỹ (~60s)
-                </ToggleButton>
-              </ToggleButtonGroup>
+              <SmartHintTooltip hintId="nesting.optimizationMode" wrapDisabled fullWidth placement="right">
+                <ToggleButtonGroup
+                  exclusive
+                  fullWidth
+                  size="small"
+                  value={nestingMode}
+                  disabled={loading}
+                  onChange={(_, val: 'quick' | 'production' | null) => {
+                    if (!val) return;
+                    setNestingMode(val);
+                    const presetSecs = val === 'production' ? 60 : 10;
+                    setTimeLimit(presetSecs);
+                    setTimeLimitDraft(String(presetSecs));
+                  }}
+                >
+                  <ToggleButton value="quick" sx={{ py: 0.45, fontSize: '0.76rem', textTransform: 'none' }}>
+                    Nhanh (~10s)
+                  </ToggleButton>
+                  <ToggleButton value="production" sx={{ py: 0.45, fontSize: '0.76rem', textTransform: 'none' }}>
+                    Tối ưu kỹ (~60s)
+                  </ToggleButton>
+                </ToggleButtonGroup>
+              </SmartHintTooltip>
             </Box>
 
             {/* Tier 1D: Shop-Floor Sheet Grain / Rotation Presets */}
@@ -1468,38 +1477,34 @@ export default function Nesting() {
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                 Hướng tôn / Góc xoay
               </Typography>
-              <ToggleButtonGroup
-                exclusive
-                fullWidth
-                size="small"
-                value={
-                  rotationMode === 'auto' ||
-                  rotationMode === 'grain_locked' ||
-                  rotationMode === 'orthogonal'
-                    ? rotationMode
-                    : null
-                }
-                disabled={loading}
-                onChange={(_, val: RotationMode | null) => {
-                  if (val) setRotationMode(val);
-                }}
-              >
-                <Tooltip title="Tự nhận diện biên dạng: hình vuông xoay 90°, hình cong xoay 15° (Khuyên dùng)">
+              <SmartHintTooltip hintId="nesting.rotationMode" wrapDisabled fullWidth placement="right">
+                <ToggleButtonGroup
+                  exclusive
+                  fullWidth
+                  size="small"
+                  value={
+                    rotationMode === 'auto' ||
+                    rotationMode === 'grain_locked' ||
+                    rotationMode === 'orthogonal'
+                      ? rotationMode
+                      : null
+                  }
+                  disabled={loading}
+                  onChange={(_, val: RotationMode | null) => {
+                    if (val) setRotationMode(val);
+                  }}
+                >
                   <ToggleButton value="auto" sx={{ py: 0.45, fontSize: '0.75rem', textTransform: 'none' }}>
                     Tự động
                   </ToggleButton>
-                </Tooltip>
-                <Tooltip title="Khóa thớ tôn (0° / 180°) — dùng cho Inox xước HL/No.4, nhôm xước, tôn gân hoặc chấn theo thớ">
                   <ToggleButton value="grain_locked" sx={{ py: 0.45, fontSize: '0.75rem', textTransform: 'none' }}>
                     Theo thớ
                   </ToggleButton>
-                </Tooltip>
-                <Tooltip title="Chỉ xoay vuông góc 0° / 90° / 180° / 270° cho dễ cắt cạnh chung và dọn phôi">
                   <ToggleButton value="orthogonal" sx={{ py: 0.45, fontSize: '0.75rem', textTransform: 'none' }}>
                     Vuông 90°
                   </ToggleButton>
-                </Tooltip>
-              </ToggleButtonGroup>
+                </ToggleButtonGroup>
+              </SmartHintTooltip>
               {rotationMode !== 'auto' &&
                 rotationMode !== 'grain_locked' &&
                 rotationMode !== 'orthogonal' && (
@@ -1524,30 +1529,32 @@ export default function Nesting() {
                 bgcolor: enableCommonLine ? 'rgba(220, 38, 38, 0.04)' : 'transparent',
               }}
             >
-              <FormControlLabel
-                sx={{ m: 0, width: '100%', justifyContent: 'space-between' }}
-                labelPlacement="start"
-                control={
-                  <Switch
-                    size="small"
-                    color="error"
-                    checked={enableCommonLine}
-                    onChange={(e) => setEnableCommonLine(e.target.checked)}
-                    disabled={loading}
-                    inputProps={{ 'aria-label': t.nesting.enableCommonLine }}
-                  />
-                }
-                label={
-                  <Box>
-                    <Typography variant="caption" fontWeight={700} sx={{ display: 'block', lineHeight: 1.25 }}>
-                      {t.nesting.enableCommonLine}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.68rem', display: 'block' }}>
-                      {t.nesting.commonLineSubtitle}
-                    </Typography>
-                  </Box>
-                }
-              />
+              <SmartHintTooltip hintId="nesting.coEdge" wrapDisabled fullWidth placement="right">
+                <FormControlLabel
+                  sx={{ m: 0, width: '100%', justifyContent: 'space-between' }}
+                  labelPlacement="start"
+                  control={
+                    <Switch
+                      size="small"
+                      color="error"
+                      checked={enableCommonLine}
+                      onChange={(e) => setEnableCommonLine(e.target.checked)}
+                      disabled={loading}
+                      inputProps={{ 'aria-label': t.nesting.enableCommonLine }}
+                    />
+                  }
+                  label={
+                    <Box>
+                      <Typography variant="caption" fontWeight={700} sx={{ display: 'block', lineHeight: 1.25 }}>
+                        {t.nesting.enableCommonLine}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.68rem', display: 'block' }}>
+                        {t.nesting.commonLineSubtitle}
+                      </Typography>
+                    </Box>
+                  }
+                />
+              </SmartHintTooltip>
 
               <Collapse in={enableCommonLine}>
                 <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -1610,24 +1617,26 @@ export default function Nesting() {
 
             {/* Tier 2: Progressive Disclosure — Advanced Technical Parameters */}
             <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-              <Button
-                fullWidth
-                size="small"
-                color="inherit"
-                onClick={() => setShowAdvancedParams((v) => !v)}
-                startIcon={<TuneIcon fontSize="small" color="action" />}
-                endIcon={showAdvancedParams ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-                sx={{
-                  justifyContent: 'space-between',
-                  px: 1.25,
-                  py: 0.6,
-                  textTransform: 'none',
-                  fontSize: '0.8rem',
-                  color: 'text.secondary',
-                }}
-              >
-                Thông số kỹ thuật nâng cao
-              </Button>
+              <SmartHintTooltip hintId="nesting.advancedSettings" fullWidth placement="right">
+                <Button
+                  fullWidth
+                  size="small"
+                  color="inherit"
+                  onClick={() => setShowAdvancedParams((v) => !v)}
+                  startIcon={<TuneIcon fontSize="small" color="action" />}
+                  endIcon={showAdvancedParams ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                  sx={{
+                    justifyContent: 'space-between',
+                    px: 1.25,
+                    py: 0.6,
+                    textTransform: 'none',
+                    fontSize: '0.8rem',
+                    color: 'text.secondary',
+                  }}
+                >
+                  Thông số kỹ thuật nâng cao
+                </Button>
+              </SmartHintTooltip>
               <Collapse in={showAdvancedParams}>
                 <Box
                   sx={{
@@ -1963,34 +1972,38 @@ export default function Nesting() {
               </Box>
             )}
 
-            <Button
-              variant="contained"
-              color="primary"
-              fullWidth
-              onClick={handleStartNesting}
-              disabled={loading}
-              startIcon={loading ? <CircularProgress size={18} color="inherit" /> : <PlayArrowIcon />}
-            >
-              {loading
-                ? t.nesting.processing
-                : nestingResult
-                ? t.nesting.recalculate
-                : t.nesting.runNesting}
-            </Button>
+            <SmartHintTooltip hintId="nesting.recalculate" wrapDisabled fullWidth placement="right">
+              <Button
+                variant="contained"
+                color="primary"
+                fullWidth
+                onClick={handleStartNesting}
+                disabled={loading}
+                startIcon={loading ? <CircularProgress size={18} color="inherit" /> : <PlayArrowIcon />}
+              >
+                {loading
+                  ? t.nesting.processing
+                  : nestingResult
+                  ? t.nesting.recalculate
+                  : t.nesting.runNesting}
+              </Button>
+            </SmartHintTooltip>
 
             {/* Smart Apply Sync State */}
             {nestingResult && nestingSvgUrl && (
               hasUnappliedNesting ? (
-                <Button
-                  variant="contained"
-                  color="success"
-                  fullWidth
-                  onClick={handleApplyToQuote}
-                  disabled={applying}
-                  startIcon={applying ? <CircularProgress size={18} color="inherit" /> : <SaveIcon />}
-                >
-                  {applying ? t.nesting.applying : 'Cập nhật giá vào báo giá'}
-                </Button>
+                <SmartHintTooltip hintId="nesting.updateQuotePrices" wrapDisabled fullWidth placement="right">
+                  <Button
+                    variant="contained"
+                    color="success"
+                    fullWidth
+                    onClick={handleApplyToQuote}
+                    disabled={applying}
+                    startIcon={applying ? <CircularProgress size={18} color="inherit" /> : <SaveIcon />}
+                  >
+                    {applying ? t.nesting.applying : 'Cập nhật giá vào báo giá'}
+                  </Button>
+                </SmartHintTooltip>
               ) : (
                 <Box
                   sx={{
@@ -2169,32 +2182,34 @@ export default function Nesting() {
 
               {/* Export Actions */}
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color={guestRestricted ? 'warning' : 'primary'}
-                  startIcon={
-                    guestRestricted ? (
-                      <LockOutlinedIcon fontSize="small" />
-                    ) : exportingDxf ? (
-                      <CircularProgress size={14} />
-                    ) : (
-                      <DownloadIcon fontSize="small" />
-                    )
-                  }
-                  endIcon={guestRestricted ? undefined : <ArrowDropDownIcon fontSize="small" />}
-                  disabled={loading || exportingDxf || openingMiniCad}
-                  onClick={(e) => {
-                    if (isWebGuestRestricted()) {
-                      openWebAuthModal({ initialTab: 'register', reason: 'export_dxf' });
-                      return;
+                <SmartHintTooltip hintId="nesting.exportDxf" wrapDisabled placement="bottom">
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color={guestRestricted ? 'warning' : 'primary'}
+                    startIcon={
+                      guestRestricted ? (
+                        <LockOutlinedIcon fontSize="small" />
+                      ) : exportingDxf ? (
+                        <CircularProgress size={14} />
+                      ) : (
+                        <DownloadIcon fontSize="small" />
+                      )
                     }
-                    setExportMenuAnchor(e.currentTarget);
-                  }}
-                  data-testid="nesting-export-dxf-btn"
-                >
-                  {exportingDxf ? t.nesting.exportingDxf : t.nesting.exportDxf}
-                </Button>
+                    endIcon={guestRestricted ? undefined : <ArrowDropDownIcon fontSize="small" />}
+                    disabled={loading || exportingDxf || openingMiniCad}
+                    onClick={(e) => {
+                      if (isWebGuestRestricted()) {
+                        openWebAuthModal({ initialTab: 'register', reason: 'export_dxf' });
+                        return;
+                      }
+                      setExportMenuAnchor(e.currentTarget);
+                    }}
+                    data-testid="nesting-export-dxf-btn"
+                  >
+                    {exportingDxf ? t.nesting.exportingDxf : t.nesting.exportDxf}
+                  </Button>
+                </SmartHintTooltip>
                 <Menu
                   anchorEl={exportMenuAnchor}
                   open={Boolean(exportMenuAnchor) && !guestRestricted}
@@ -2215,38 +2230,42 @@ export default function Nesting() {
                   )}
                 </Menu>
 
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="secondary"
-                  startIcon={
-                    openingMiniCad ? <CircularProgress size={14} /> : <ArchitectureIcon fontSize="small" />
-                  }
-                  disabled={loading || exportingDxf || openingMiniCad || exportingJobSheet}
-                  onClick={handleOpenInMiniCad}
-                >
-                  {openingMiniCad ? t.nesting.openingInMiniCad : t.nesting.openInMiniCad}
-                </Button>
+                <SmartHintTooltip hintId="nesting.openInMiniCad" wrapDisabled placement="bottom">
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="secondary"
+                    startIcon={
+                      openingMiniCad ? <CircularProgress size={14} /> : <ArchitectureIcon fontSize="small" />
+                    }
+                    disabled={loading || exportingDxf || openingMiniCad || exportingJobSheet}
+                    onClick={handleOpenInMiniCad}
+                  >
+                    {openingMiniCad ? t.nesting.openingInMiniCad : t.nesting.openInMiniCad}
+                  </Button>
+                </SmartHintTooltip>
 
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color={guestRestricted ? 'warning' : 'success'}
-                  startIcon={
-                    guestRestricted ? (
-                      <LockOutlinedIcon fontSize="small" />
-                    ) : exportingJobSheet ? (
-                      <CircularProgress size={14} />
-                    ) : (
-                      <AssignmentOutlinedIcon fontSize="small" />
-                    )
-                  }
-                  disabled={loading || exportingDxf || openingMiniCad || exportingJobSheet}
-                  onClick={handleExportJobSheetPdf}
-                  data-testid="nesting-export-jobsheet-btn"
-                >
-                  {exportingJobSheet ? t.nesting.exportingJobSheet : t.nesting.exportJobSheet}
-                </Button>
+                <SmartHintTooltip hintId="nesting.exportJobSheet" wrapDisabled placement="bottom">
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color={guestRestricted ? 'warning' : 'success'}
+                    startIcon={
+                      guestRestricted ? (
+                        <LockOutlinedIcon fontSize="small" />
+                      ) : exportingJobSheet ? (
+                        <CircularProgress size={14} />
+                      ) : (
+                        <AssignmentOutlinedIcon fontSize="small" />
+                      )
+                    }
+                    disabled={loading || exportingDxf || openingMiniCad || exportingJobSheet}
+                    onClick={handleExportJobSheetPdf}
+                    data-testid="nesting-export-jobsheet-btn"
+                  >
+                    {exportingJobSheet ? t.nesting.exportingJobSheet : t.nesting.exportJobSheet}
+                  </Button>
+                </SmartHintTooltip>
               </Box>
             </Box>
           )}
@@ -2383,25 +2402,27 @@ export default function Nesting() {
 
               {/* Tier 3: 1-Click Save Remnant to SQLite right next to the usable remnant chip */}
               {displayRemnantW >= 300 && activeMaterialMeta.group && (
-                <Button
-                  size="small"
-                  variant={remnantSavedKey === displayRemnantKey ? 'contained' : 'outlined'}
-                  color="success"
-                  disabled={savingRemnant}
-                  startIcon={
-                    remnantSavedKey === displayRemnantKey ? (
-                      <CheckIcon fontSize="small" />
-                    ) : (
-                      <BookmarkAddOutlinedIcon fontSize="small" />
-                    )
-                  }
-                  onClick={() => handleSaveUsableRemnant(displayRemnantW, displayRemnantH)}
-                  sx={{ py: 0.15, px: 1, fontSize: 11.5, minHeight: 24 }}
-                >
-                  {remnantSavedKey === displayRemnantKey
-                    ? t.nesting.remnantSaved
-                    : t.nesting.saveAsRemnant}
-                </Button>
+                <SmartHintTooltip hintId="nesting.saveRemnant" wrapDisabled placement="top">
+                  <Button
+                    size="small"
+                    variant={remnantSavedKey === displayRemnantKey ? 'contained' : 'outlined'}
+                    color="success"
+                    disabled={savingRemnant}
+                    startIcon={
+                      remnantSavedKey === displayRemnantKey ? (
+                        <CheckIcon fontSize="small" />
+                      ) : (
+                        <BookmarkAddOutlinedIcon fontSize="small" />
+                      )
+                    }
+                    onClick={() => handleSaveUsableRemnant(displayRemnantW, displayRemnantH)}
+                    sx={{ py: 0.15, px: 1, fontSize: 11.5, minHeight: 24 }}
+                  >
+                    {remnantSavedKey === displayRemnantKey
+                      ? t.nesting.remnantSaved
+                      : t.nesting.saveAsRemnant}
+                  </Button>
+                </SmartHintTooltip>
               )}
 
               {mb.unplacedItemIds.length > 0 && (

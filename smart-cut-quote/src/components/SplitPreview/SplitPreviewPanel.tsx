@@ -35,11 +35,20 @@ interface SplitPreviewPanelProps {
   /** List of materials from database */
   materials: SplitPreviewMaterial[];
 
-  /** Callback when user applies configuration */
+  /** Callback when user clicks Next/Apply configuration */
   onApplyConfiguration: (config: PartConfiguration) => void;
+
+  /** Optional live auto-save callback when material or quantity changes */
+  onLiveConfigChange?: (patch: {
+    material?: { group: string; grade: string; thickness: number };
+    quantity: number;
+  }) => void;
 
   /** Current configuration (if already exists) */
   existingConfig?: PartConfiguration;
+
+  /** Initial quantity even if material is not yet assigned */
+  existingQuantity?: number;
 
   /** Total parts count (for display) */
   totalParts?: number;
@@ -56,7 +65,9 @@ export default function SplitPreviewPanel({
   originalDxfData,
   materials,
   onApplyConfiguration,
+  onLiveConfigChange,
   existingConfig,
+  existingQuantity,
   totalParts,
   currentPartIndex,
   selectionPrefs,
@@ -69,14 +80,40 @@ export default function SplitPreviewPanel({
     thickness: number;
   } | undefined>(existingConfig?.material);
 
-  const [quantity, setQuantity] = useState<number>(existingConfig?.quantity || 1);
+  const [quantity, setQuantity] = useState<number>(existingConfig?.quantity || existingQuantity || 1);
   const [isApplying, setIsApplying] = useState(false);
 
   // Sync state when existingConfig or selectedPart changes (for navigation back or part switching)
   useEffect(() => {
     setSelectedMaterial(existingConfig?.material);
-    setQuantity(existingConfig?.quantity || 1);
-  }, [existingConfig, selectedPart.id]);
+    setQuantity(existingConfig?.quantity || existingQuantity || 1);
+  }, [existingConfig, existingQuantity, selectedPart.id]);
+
+  const handleMaterialChangeLive = useCallback(
+    (nextMat: { group: string; grade: string; thickness: number } | undefined) => {
+      setSelectedMaterial(nextMat);
+      if (onLiveConfigChange && nextMat?.group && nextMat?.grade && nextMat?.thickness > 0) {
+        onLiveConfigChange({ material: nextMat, quantity });
+      }
+    },
+    [onLiveConfigChange, quantity],
+  );
+
+  const handleQuantityChangeLive = useCallback(
+    (nextQty: number) => {
+      setQuantity(nextQty);
+      if (onLiveConfigChange && nextQty > 0) {
+        onLiveConfigChange({
+          material:
+            selectedMaterial?.group && selectedMaterial?.grade && selectedMaterial?.thickness > 0
+              ? selectedMaterial
+              : undefined,
+          quantity: nextQty,
+        });
+      }
+    },
+    [onLiveConfigChange, selectedMaterial],
+  );
 
   // Handle apply
   const handleApply = useCallback(() => {
@@ -290,12 +327,18 @@ export default function SplitPreviewPanel({
       <PartConfigurationPanel
         materials={materials}
         selectedMaterial={selectedMaterial}
-        onMaterialChange={setSelectedMaterial}
+        onMaterialChange={handleMaterialChangeLive}
         quantity={quantity}
-        onQuantityChange={setQuantity}
+        onQuantityChange={handleQuantityChangeLive}
         onApply={handleApply}
         isLoading={isApplying}
         selectionPrefs={selectionPrefs}
+        autoSave={Boolean(onLiveConfigChange)}
+        hasNextPart={
+          totalParts !== undefined &&
+          currentPartIndex !== undefined &&
+          currentPartIndex < totalParts - 1
+        }
       />
     </Box>
   );

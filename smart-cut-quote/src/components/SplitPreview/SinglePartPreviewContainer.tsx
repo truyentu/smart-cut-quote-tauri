@@ -92,12 +92,49 @@ export default function SinglePartPreviewContainer({
     setQuantity(file.quantity || 1);
   }, [fileId, files]);
 
-  const handleMaterialChange = useCallback((mat: SelectedMaterial | undefined) => {
-    setSelectedMaterial(mat);
-    if (mat?.group && mat?.grade && mat?.thickness > 0) {
-      rememberedSessionMaterial = mat;
-    }
-  }, []);
+  const handleMaterialChange = useCallback(
+    (mat: SelectedMaterial | undefined) => {
+      setSelectedMaterial(mat);
+      if (mat?.group && mat?.grade && mat?.thickness > 0) {
+        rememberedSessionMaterial = mat;
+        const spec = dbMaterials.find(
+          (m) => m.name === mat.group && m.grade === mat.grade && m.thickness === mat.thickness,
+        );
+        updateFile(fileId, {
+          materialGroup: mat.group,
+          materialGrade: mat.grade,
+          materialThickness: mat.thickness,
+          ...(spec
+            ? {
+                material: {
+                  id: spec.id,
+                  name: mat.group,
+                  grade: mat.grade,
+                  thickness: mat.thickness,
+                  pricePerKg: spec.price_per_kg,
+                  density: spec.density,
+                  cuttingSpeed: spec.cutting_speed,
+                  pierceCost: spec.pierce_cost,
+                  cutPricePerMeter: spec.cut_price_per_meter || 0,
+                },
+              }
+            : {}),
+          quantity,
+        });
+      }
+    },
+    [dbMaterials, fileId, quantity, updateFile],
+  );
+
+  const handleQuantityChange = useCallback(
+    (nextQty: number) => {
+      setQuantity(nextQty);
+      if (nextQty > 0) {
+        updateFile(fileId, { quantity: nextQty });
+      }
+    },
+    [fileId, updateFile],
+  );
 
   // Load materials from DB on mount
   useEffect(() => {
@@ -245,11 +282,13 @@ export default function SinglePartPreviewContainer({
           selectedMaterial={selectedMaterial}
           onMaterialChange={handleMaterialChange}
           quantity={quantity}
-          onQuantityChange={setQuantity}
+          onQuantityChange={handleQuantityChange}
           onApply={handleApply}
           onApplyToAll={handleApplyToAll}
           totalPartsCount={files.length}
           selectionPrefs={selectionPrefs}
+          autoSave={true}
+          hasNextPart={Boolean(onFileAdvance) && files.length > 1}
         />
       )}
 

@@ -4,7 +4,7 @@
  * Replaces old PartConfig and Summary pages with a unified DataGrid interface
  */
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Box,
   Paper,
@@ -40,7 +40,11 @@ import FolderZipOutlinedIcon from '@mui/icons-material/FolderZipOutlined';
 import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import GuestLockedPriceBadge from '../components/SaaS/GuestLockedPriceBadge';
+import SmartHintTooltip from '../components/Common/SmartHintTooltip';
 import {
   isWebGuestRestricted,
   openWebAuthModal,
@@ -378,6 +382,7 @@ export default function PartLibrary() {
   const guestRestricted = useWebGuestMode() !== 'none';
   const { isMobile, isTablet } = useResponsiveLayout();
   const files = useQuoteStore((state) => state.files);
+  const materialCostsByType = useQuoteStore((state) => state.materialCostsByType);
   const currentQuoteNumber = useQuoteStore((state) => state.currentQuoteNumber);
   const updateFile = useQuoteStore((state) => state.updateFile);
   const setNestingResult = useQuoteStore((state) => state.setNestingResult);
@@ -392,6 +397,7 @@ export default function PartLibrary() {
   const [bulkGrade, setBulkGrade] = useState<string>('');
   const [bulkThickness, setBulkThickness] = useState<string>('');
   const [bulkOverrideExpanded, setBulkOverrideExpanded] = useState<boolean>(false);
+  const [bulkBarExpanded, setBulkBarExpanded] = useState<boolean>(false);
   const [bulkAppliedMsg, setBulkAppliedMsg] = useState<string | null>(null);
   const [dxfZipVariant, setDxfZipVariant] = useState<DxfExportVariant>('cypcut_annotated');
   const [isExportingZip, setIsExportingZip] = useState<boolean>(false);
@@ -405,8 +411,12 @@ export default function PartLibrary() {
   const [materials, setMaterials] = useState<MaterialStock[]>([]);
   const [machines, setMachines] = useState<DbMachine[]>([]);
   const [operations, setOperations] = useState<Operation[]>([]);
+  const [pricingSettings, setPricingSettings] = useState<AppSettings | null>(null);
+  const [volumeDiscountTiers, setVolumeDiscountTiers] = useState<DiscountTier[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [duplicateMap, setDuplicateMap] = useState<Map<string, DuplicateMatch[]>>(new Map());
+  const dirtyFabIdsRef = useRef<Set<string>>(new Set());
+  const manualPriceOverrideIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const id = returnedIds[0], index = files.findIndex(f => f.id === id);
     if (dataLoading || index < 0) return;
@@ -423,15 +433,18 @@ export default function PartLibrary() {
     const loadData = async () => {
       try {
         setDataLoading(true);
-        const [mats, machs, ops, appSettings] = await Promise.all([
+        const [mats, machs, ops, appSettings, tiers] = await Promise.all([
           getAllMaterials(),
           getAllMachines(),
           getAllOperations(),
-          getSettings().catch(() => null),
+          getAppSettings().catch(() => getSettings().catch(() => null)),
+          getVolumeDiscountTiers().catch(() => []),
         ]);
         setMaterials(mats);
         setMachines(machs);
         setOperations(ops);
+        setPricingSettings(appSettings);
+        setVolumeDiscountTiers(tiers || []);
         setSelectionPrefs(extractMaterialSelectionPrefs(appSettings));
       } catch (err) {
         console.error('Failed to load database data:', err);
@@ -487,19 +500,83 @@ export default function PartLibrary() {
   );
 
   /**
-   * Update file with new values (costs are calculated via nesting workflow)
+   * Update file with new values (live fabrication cost recomputes automatically when inputs change)
    */
   const handleFileUpdate = useCallback(
     (fileId: string, updates: Partial<DxfFile>) => {
+      if (
+        'quantity' in updates ||
+        'materialGroup' in updates ||
+        'materialGrade' in updates ||
+        'materialThickness' in updates ||
+        'material' in updates ||
+        'machine' in updates ||
+        'operations' in updates ||
+        'sheetMetalMeta' in updates
+      ) {
+        manualPriceOverrideIdsRef.current.delete(fileId);
+        dirtyFabIdsRef.current.add(fileId);
+      }
       updateFile(fileId, updates);
     },
     [updateFile]
   );
 
+  // Live instant Fabrication Cost calculation (cutting + piercing + bending + operations — NO material cost yet)
+  // Computes automatically for parts with no saved fabrication cost yet, or whenever the user edits a row's inputs.
+  // Never silently overwrites pre-loaded/saved quote prices on mount unless the user edits that row.
+  useEffect(() => {
+    if (dataLoading || guestRestricted || !pricingSettings || materials.length === 0) {
+      return;
+    }
+
+    for (const file of files) {
+      if (file.status === 'error' || file.hasOpenContours) continue;
+      if (manualPriceOverrideIdsRef.current.has(file.id)) continue;
+
+      const isUnpriced =
+        file.totalFabricationCost === undefined || file.totalFabricationCost === null;
+      const isDirty = dirtyFabIdsRef.current.has(file.id);
+      if (!isUnpriced && !isDirty) continue;
+
+      const material = materials.find(
+        (m) =>
+          m.id === file.material?.id ||
+          (m.name === file.materialGroup &&
+            m.grade === file.materialGrade &&
+            Math.abs(Number(m.thickness) - Number(file.materialThickness || 0)) <= 0.05)
+      );
+
+      if (!material) continue;
+
+      const machine = machines.find((m) => m.id === file.machine || m.name === file.machine);
+      const patch = computeFileFabricationPatch({
+        file,
+        material,
+        machine,
+        operations,
+        settings: pricingSettings,
+        volumeDiscountTiers,
+      });
+
+      dirtyFabIdsRef.current.delete(file.id);
+
+      const changed =
+        Math.abs((file.totalFabricationCost ?? -1) - (patch.totalFabricationCost ?? 0)) > 0.01 ||
+        Math.abs((file.unitFabricationCost ?? -1) - (patch.unitFabricationCost ?? 0)) > 0.01 ||
+        Math.abs((file.bendingCost ?? -1) - (patch.bendingCost ?? 0)) > 0.01;
+
+      if (changed) {
+        updateFile(file.id, patch);
+      }
+    }
+  }, [dataLoading, guestRestricted, pricingSettings, materials, machines, operations, volumeDiscountTiers, files, updateFile]);
+
   const handleBendStrokesCommit = useCallback(
     async (file: DxfFile, nextStrokes: number) => {
       const currentFile =
         useQuoteStore.getState().files.find((f) => f.id === file.id) || file;
+      manualPriceOverrideIdsRef.current.delete(file.id);
       const nextMeta = buildUpdatedSheetMetalMeta(currentFile, nextStrokes);
 
       // Update metadata immediately so UI reflects new strokes without waiting on async DB read
@@ -567,6 +644,8 @@ export default function PartLibrary() {
           }
         }
         if (fabItemAdjusted !== null || bendItemAdjusted !== null) {
+          manualPriceOverrideIdsRef.current.add(file.id);
+          dirtyFabIdsRef.current.delete(file.id);
           const totalFab = Math.round(((fabItemAdjusted || 0) + (bendItemAdjusted || 0)) * 100) / 100;
           const unitFab =
             file.quantity > 0 ? Math.round((totalFab / file.quantity) * 100) / 100 : totalFab;
@@ -597,6 +676,19 @@ export default function PartLibrary() {
 
       if (selectedFiles.length === 0) {
         setCalculationError(t.partLibrary.noFilesSelected);
+        setIsCalculating(false);
+        return;
+      }
+
+      const missingMaterialFiles = selectedFiles.filter(
+        (f) => !f.materialGroup || !f.materialGrade || !f.materialThickness || f.materialThickness <= 0
+      );
+      if (missingMaterialFiles.length > 0) {
+        setCalculationError(
+          language === 'vi'
+            ? `Còn ${missingMaterialFiles.length} chi tiết chưa chọn đủ vật liệu / độ dày (${missingMaterialFiles[0].name}). Vui lòng gán vật liệu trước khi xếp phôi.`
+            : `${missingMaterialFiles.length} selected part(s) still missing material / thickness (${missingMaterialFiles[0].name}). Please assign materials before nesting.`
+        );
         setIsCalculating(false);
         return;
       }
@@ -751,13 +843,14 @@ export default function PartLibrary() {
 
       setCalculationSuccess(true);
       setTimeout(() => setCalculationSuccess(false), 5000);
+      navigate('/nesting');
     } catch (error: any) {
       console.error('Failed to run nesting and calculate cost:', error);
       setCalculationError(error.message || 'Failed to calculate costs');
     } finally {
       setIsCalculating(false);
     }
-  }, [files, updateFile, materials, machines, operations, setNestingResult, setBatchedNestingResults, setMaterialCostsByType, isMobile]);
+  }, [files, updateFile, materials, machines, operations, setNestingResult, setBatchedNestingResults, setMaterialCostsByType, isMobile, language, navigate, t.partLibrary.noFilesSelected]);
 
   /**
    * Render Preview Cell (thumbnail + dimensions)
@@ -1363,7 +1456,7 @@ export default function PartLibrary() {
     {
       field: 'unitFabricationCost',
       headerName: t.partLibrary.unitFabCost,
-      width: guestRestricted ? 156 : 88,
+      width: guestRestricted ? 156 : 138,
       editable: false,
       sortable: !guestRestricted,
       filterable: !guestRestricted,
@@ -1372,10 +1465,19 @@ export default function PartLibrary() {
         if (guestRestricted) {
           return <GuestLockedPriceBadge compact testId="partlibrary-masked-unit-cost" />;
         }
-        const value = params.row.unitFabricationCost;
+        const file = params.row;
+        const hasMat = Boolean(file.materialGroup && file.materialGrade && (file.materialThickness ?? 0) > 0);
+        const value = file.unitFabricationCost;
+        if (!hasMat && value == null) {
+          return (
+            <Typography variant="caption" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+              {language === 'vi' ? 'Chưa có VL' : 'No mat.'}
+            </Typography>
+          );
+        }
         return (
-          <Typography variant="body2">
-            {value != null ? formatCurrency(value) : '0'}
+          <Typography variant="body2" fontWeight={500}>
+            {value != null ? formatCurrency(value) : '—'}
           </Typography>
         );
       },
@@ -1383,7 +1485,7 @@ export default function PartLibrary() {
     {
       field: 'totalFabricationCost',
       headerName: t.partLibrary.totalFabCost,
-      width: guestRestricted ? 156 : 96,
+      width: guestRestricted ? 156 : 148,
       editable: false,
       sortable: !guestRestricted,
       filterable: !guestRestricted,
@@ -1392,10 +1494,19 @@ export default function PartLibrary() {
         if (guestRestricted) {
           return <GuestLockedPriceBadge compact testId="partlibrary-masked-total-cost" />;
         }
-        const value = params.row.totalFabricationCost;
+        const file = params.row;
+        const hasMat = Boolean(file.materialGroup && file.materialGrade && (file.materialThickness ?? 0) > 0);
+        const value = file.totalFabricationCost;
+        if (!hasMat && value == null) {
+          return (
+            <Typography variant="caption" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+              {language === 'vi' ? 'Chưa có VL' : 'No mat.'}
+            </Typography>
+          );
+        }
         return (
-          <Typography variant="body2">
-            {value != null ? formatCurrency(value) : '0'}
+          <Typography variant="body2" fontWeight={600} color="primary.main">
+            {value != null ? formatCurrency(value) : '—'}
           </Typography>
         );
       },
@@ -1463,7 +1574,13 @@ export default function PartLibrary() {
   }
 
   const selectedRows = validFiles.filter((f) => f.selected !== false);
+  const missingMaterialSelectedRows = selectedRows.filter(
+    (f) => !f.materialGroup || !f.materialGrade || !f.materialThickness || f.materialThickness <= 0
+  );
+  const showBulkBar = missingMaterialSelectedRows.length > 0 || bulkBarExpanded;
   const hasCalculatedCosts = validFiles.some((f) => (f.totalFabricationCost ?? 0) > 0);
+  const nestedMaterialTotal = materialCostsByType.reduce((sum, m) => sum + (m.totalCost || 0), 0);
+  const nestedAreaTotal = materialCostsByType.reduce((sum, m) => sum + (m.area || 0), 0);
   const bulkView = resolveMaterialSelectionView(
     materialOptions,
     {
@@ -1482,13 +1599,14 @@ export default function PartLibrary() {
     bulkCollapsedParts.push(bulkView.collapsedPrefix.grade);
   }
 
-  const handleBulkApplyMaterial = () => {
+  const handleBulkApplyMaterial = (onlyMissing: boolean = false) => {
     const targetGroup = bulkView.effectiveGroup;
     const targetGrade = bulkView.effectiveGrade;
     const targetThickness = bulkView.effectiveThickness;
-    if (!targetGroup || !targetGrade || !targetThickness || selectedRows.length === 0) return;
+    const targets = onlyMissing ? missingMaterialSelectedRows : selectedRows;
+    if (!targetGroup || !targetGrade || !targetThickness || targets.length === 0) return;
     const spec = getMaterialSpec(targetGroup, targetGrade, targetThickness);
-    for (const row of selectedRows) {
+    for (const row of targets) {
       if (spec) {
         handleFileUpdate(row.id, buildDxfMaterialFieldsFromStock(spec));
       } else {
@@ -1499,8 +1617,9 @@ export default function PartLibrary() {
         });
       }
     }
+    setBulkBarExpanded(false);
     setBulkAppliedMsg(
-      t.partLibrary.bulkAppliedSuccess.replace('{count}', String(selectedRows.length))
+      t.partLibrary.bulkAppliedSuccess.replace('{count}', String(targets.length))
     );
     window.setTimeout(() => setBulkAppliedMsg(null), 4000);
   };
@@ -1627,106 +1746,151 @@ export default function PartLibrary() {
             {t.partLibrary.title}
           </Typography>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <Button
-              variant="outlined"
-              startIcon={<ArrowBackIcon />}
-              onClick={() => navigate('/upload')}
-            >
-              {t.common.back}
-            </Button>
-            <NewPartButton origin="/library" />
-            <PhotoToCadButton origin="/library" />
-            <FormControl size="small" sx={{ minWidth: 215 }}>
-              <Select
-                value={dxfZipVariant}
-                data-testid="partlibrary-dxf-variant-select"
-                onChange={(e) => setDxfZipVariant(e.target.value as DxfExportVariant)}
-                sx={{ fontSize: '0.82rem', fontWeight: 600 }}
+            <SmartHintTooltip hintId="library.back" placement="bottom">
+              <Button
+                variant="outlined"
+                startIcon={<ArrowBackIcon />}
+                onClick={() => navigate('/upload')}
               >
-                <MenuItem value="cypcut_annotated">
-                  {language === 'vi'
-                    ? 'DXF đủ đường chấn chuẩn CypCut'
-                    : 'CypCut Annotated (6 Layers)'}
-                </MenuItem>
-                <MenuItem value="clean_cut_only">
-                  {language === 'vi'
-                    ? 'DXF sạch chỉ nét cắt (Layer 0)'
-                    : 'Clean Cut Only (Layer 0)'}
-                </MenuItem>
-              </Select>
-            </FormControl>
-            <Button
-              variant="outlined"
-              color={guestRestricted ? 'warning' : 'secondary'}
-              startIcon={
-                isExportingZip ? (
-                  <CircularProgress size={16} color="inherit" />
-                ) : guestRestricted ? (
-                  <LockOutlinedIcon />
-                ) : (
-                  <FolderZipOutlinedIcon />
-                )
-              }
-              disabled={selectedRows.length === 0 || isExportingZip}
-              onClick={() => void handleExportDxfZip()}
-              data-testid="partlibrary-export-zip-btn"
-              sx={{ textTransform: 'none', fontWeight: 700 }}
-            >
-              {language === 'vi'
-                ? `Xuất ZIP các file DXF (${selectedRows.length})`
-                : `Export DXF ZIP (${selectedRows.length})`}
-            </Button>
-            <Button
-              variant="outlined"
-              color={guestRestricted ? 'warning' : 'info'}
-              startIcon={guestRestricted ? <LockOutlinedIcon /> : <MonetizationOnIcon />}
-              onClick={() => {
-                if (isWebGuestRestricted()) {
-                  openWebAuthModal({ initialTab: 'register', reason: 'edit_cost' });
-                  return;
+                {t.common.back}
+              </Button>
+            </SmartHintTooltip>
+            <SmartHintTooltip hintId="library.drawNewPart" wrapDisabled placement="bottom">
+              <NewPartButton origin="/library" />
+            </SmartHintTooltip>
+            <SmartHintTooltip hintId="library.fromPhoto" wrapDisabled placement="bottom">
+              <PhotoToCadButton origin="/library" />
+            </SmartHintTooltip>
+            <SmartHintTooltip hintId="library.dxfExportMode" wrapDisabled placement="bottom">
+              <FormControl size="small" sx={{ minWidth: 215 }}>
+                <Select
+                  value={dxfZipVariant}
+                  data-testid="partlibrary-dxf-variant-select"
+                  onChange={(e) => setDxfZipVariant(e.target.value as DxfExportVariant)}
+                  sx={{ fontSize: '0.82rem', fontWeight: 600 }}
+                >
+                  <MenuItem value="cypcut_annotated">
+                    {language === 'vi'
+                      ? 'DXF đủ đường chấn chuẩn CypCut'
+                      : 'CypCut Annotated (6 Layers)'}
+                  </MenuItem>
+                  <MenuItem value="clean_cut_only">
+                    {language === 'vi'
+                      ? 'DXF sạch chỉ nét cắt (Layer 0)'
+                      : 'Clean Cut Only (Layer 0)'}
+                  </MenuItem>
+                </Select>
+              </FormControl>
+            </SmartHintTooltip>
+            <SmartHintTooltip hintId="library.exportDxfZip" wrapDisabled placement="bottom">
+              <Button
+                variant="outlined"
+                color={guestRestricted ? 'warning' : 'secondary'}
+                startIcon={
+                  isExportingZip ? (
+                    <CircularProgress size={16} color="inherit" />
+                  ) : guestRestricted ? (
+                    <LockOutlinedIcon />
+                  ) : (
+                    <FolderZipOutlinedIcon />
+                  )
                 }
-                setShowEditCost(true);
-              }}
-              disabled={!hasCalculatedCosts}
-              data-testid="partlibrary-edit-cost-btn"
-            >
-              {t.partLibrary.editCost}
-            </Button>
-            <Button
-              variant="contained"
-              color="primary"
-              size="large"
-              startIcon={isCalculating ? <CircularProgress size={20} color="inherit" /> : <CalculateIcon />}
-              onClick={handleRunNestingAndCalculateCost}
-              disabled={isCalculating || validFiles.length === 0}
-              data-testid="partlibrary-pc-calc-btn"
-            >
-              {isCalculating ? t.upload.processingStatus : t.partLibrary.runNesting}
-            </Button>
-            {hasCalculatedCosts && (
+                disabled={selectedRows.length === 0 || isExportingZip}
+                onClick={() => void handleExportDxfZip()}
+                data-testid="partlibrary-export-zip-btn"
+                sx={{ textTransform: 'none', fontWeight: 700 }}
+              >
+                {language === 'vi'
+                  ? `Xuất ZIP các file DXF (${selectedRows.length})`
+                  : `Export DXF ZIP (${selectedRows.length})`}
+              </Button>
+            </SmartHintTooltip>
+            <SmartHintTooltip hintId="library.editPrice" wrapDisabled placement="bottom">
+              <Button
+                variant="outlined"
+                color={guestRestricted ? 'warning' : 'info'}
+                startIcon={guestRestricted ? <LockOutlinedIcon /> : <MonetizationOnIcon />}
+                onClick={() => {
+                  if (isWebGuestRestricted()) {
+                    openWebAuthModal({ initialTab: 'register', reason: 'edit_cost' });
+                    return;
+                  }
+                  setShowEditCost(true);
+                }}
+                disabled={!hasCalculatedCosts}
+                data-testid="partlibrary-edit-cost-btn"
+              >
+                {t.partLibrary.editCost}
+              </Button>
+            </SmartHintTooltip>
+            <SmartHintTooltip hintId="library.calculateQuote" wrapDisabled placement="bottom">
               <Button
                 variant="contained"
                 color="success"
-                endIcon={<ArrowForwardIcon />}
-                onClick={() => navigate('/nesting')}
+                size="large"
+                startIcon={isCalculating ? <CircularProgress size={20} color="inherit" /> : <CalculateIcon />}
+                endIcon={isCalculating ? undefined : <ArrowForwardIcon />}
+                onClick={handleRunNestingAndCalculateCost}
+                disabled={isCalculating || validFiles.length === 0}
+                data-testid="partlibrary-pc-calc-btn"
+                sx={{ fontWeight: 700 }}
               >
-                {t.partLibrary.viewNesting}
+                {isCalculating ? t.upload.processingStatus : t.partLibrary.runNesting}
               </Button>
-            )}
+            </SmartHintTooltip>
           </Box>
         </Box>
         <Typography variant="body2" color="text.secondary" gutterBottom>
           {t.partLibrary.configureHint}
         </Typography>
 
-        {/* Bulk Material Apply Bar */}
-        {selectedRows.length > 0 && (
+        {/* Smart Conditional Bulk Material Bar */}
+        {selectedRows.length > 0 && !showBulkBar && (
           <Box
+            data-testid="partlibrary-all-materials-ready-bar"
+            sx={{
+              mt: 0.75,
+              px: 1.25,
+              py: 0.6,
+              bgcolor: '#f0fdf4',
+              border: '1px solid #bbf7d0',
+              borderRadius: 1,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1,
+              flexWrap: 'wrap',
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+              <CheckCircleOutlineIcon sx={{ fontSize: 18, color: '#15803d' }} />
+              <Typography variant="body2" sx={{ color: '#166534', fontWeight: 600 }}>
+                {language === 'vi'
+                  ? `Đã đủ vật liệu & độ dày cho ${selectedRows.length}/${selectedRows.length} chi tiết đang chọn`
+                  : `All ${selectedRows.length}/${selectedRows.length} selected parts have material & thickness assigned`}
+              </Typography>
+            </Box>
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<SwapHorizIcon fontSize="small" />}
+              data-testid="partlibrary-bulk-toggle-btn"
+              onClick={() => setBulkBarExpanded(true)}
+              sx={{ textTransform: 'none', fontWeight: 600, py: 0.2 }}
+            >
+              {language === 'vi' ? 'Đổi vật liệu hàng loạt' : 'Change material in bulk'}
+            </Button>
+          </Box>
+        )}
+
+        {selectedRows.length > 0 && showBulkBar && (
+          <Box
+            data-testid="partlibrary-bulk-material-bar"
             sx={{
               mt: 1,
               p: 1,
-              bgcolor: '#f5f8fc',
-              border: '1px solid #d8e6f8',
+              bgcolor: missingMaterialSelectedRows.length > 0 ? '#fffbeb' : '#f5f8fc',
+              border: `1px solid ${missingMaterialSelectedRows.length > 0 ? '#fde68a' : '#d8e6f8'}`,
               borderRadius: 1,
               display: 'flex',
               alignItems: 'center',
@@ -1734,9 +1898,20 @@ export default function PartLibrary() {
               flexWrap: 'wrap',
             }}
           >
-            <Typography variant="body2" fontWeight="medium" sx={{ mr: 0.5 }}>
-              {t.partLibrary.bulkApplyTitle.replace('{count}', String(selectedRows.length))}
-            </Typography>
+            {missingMaterialSelectedRows.length > 0 ? (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mr: 0.5 }}>
+                <WarningAmberIcon sx={{ fontSize: 18, color: '#d97706' }} />
+                <Typography variant="body2" fontWeight={700} sx={{ color: '#92400e' }}>
+                  {language === 'vi'
+                    ? `Còn ${missingMaterialSelectedRows.length} chi tiết thiếu vật liệu / độ dày — Gán nhanh:`
+                    : `${missingMaterialSelectedRows.length} part(s) missing material / thickness — Quick assign:`}
+                </Typography>
+              </Box>
+            ) : (
+              <Typography variant="body2" fontWeight="medium" sx={{ mr: 0.5 }}>
+                {t.partLibrary.bulkApplyTitle.replace('{count}', String(selectedRows.length))}
+              </Typography>
+            )}
             {bulkCollapsedParts.length > 0 && (
               <Chip
                 label={bulkCollapsedParts.join(' · ')}
@@ -1822,15 +1997,61 @@ export default function PartLibrary() {
                 {t.partLibrary.changeMaterialType}
               </Button>
             )}
-            <Button
-              variant="contained"
-              size="small"
-              startIcon={<DoneAllIcon />}
-              disabled={!bulkView.effectiveGroup || !bulkView.effectiveGrade || !bulkView.effectiveThickness}
-              onClick={handleBulkApplyMaterial}
-            >
-              {t.partLibrary.applyMaterialBulk}
-            </Button>
+            {missingMaterialSelectedRows.length > 0 ? (
+              <>
+                <SmartHintTooltip hintId="library.bulkAssignMaterial" wrapDisabled placement="bottom">
+                  <Button
+                    variant="contained"
+                    color="warning"
+                    size="small"
+                    startIcon={<DoneAllIcon />}
+                    disabled={!bulkView.effectiveGroup || !bulkView.effectiveGrade || !bulkView.effectiveThickness}
+                    onClick={() => handleBulkApplyMaterial(true)}
+                    data-testid="partlibrary-bulk-apply-missing-btn"
+                  >
+                    {language === 'vi'
+                      ? `Gán cho ${missingMaterialSelectedRows.length} part thiếu`
+                      : `Assign to ${missingMaterialSelectedRows.length} missing`}
+                  </Button>
+                </SmartHintTooltip>
+                {missingMaterialSelectedRows.length < selectedRows.length && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    disabled={!bulkView.effectiveGroup || !bulkView.effectiveGrade || !bulkView.effectiveThickness}
+                    onClick={() => handleBulkApplyMaterial(false)}
+                    data-testid="partlibrary-bulk-apply-all-btn"
+                  >
+                    {language === 'vi'
+                      ? `Gán cả ${selectedRows.length} part`
+                      : `Apply to all ${selectedRows.length}`}
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                <SmartHintTooltip hintId="library.bulkAssignMaterial" wrapDisabled placement="bottom">
+                  <Button
+                    variant="contained"
+                    size="small"
+                    startIcon={<DoneAllIcon />}
+                    disabled={!bulkView.effectiveGroup || !bulkView.effectiveGrade || !bulkView.effectiveThickness}
+                    onClick={() => handleBulkApplyMaterial(false)}
+                    data-testid="partlibrary-bulk-apply-all-btn"
+                  >
+                    {t.partLibrary.applyMaterialBulk}
+                  </Button>
+                </SmartHintTooltip>
+                <Button
+                  size="small"
+                  color="inherit"
+                  onClick={() => setBulkBarExpanded(false)}
+                  sx={{ textTransform: 'none' }}
+                >
+                  {language === 'vi' ? 'Thu gọn' : 'Collapse'}
+                </Button>
+              </>
+            )}
           </Box>
         )}
 
@@ -1923,14 +2144,33 @@ export default function PartLibrary() {
       </Paper>
 
       {/* Summary */}
-      <Paper sx={{ p: { xs: 1.25, xl: 2 }, flexShrink: 0 }}>
+      <Paper sx={{ p: { xs: 1.25, xl: 1.75 }, flexShrink: 0 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-          <Typography variant="body1">
-            <strong>{t.partLibrary.totalParts}:</strong> {validFiles.length}
-          </Typography>
-          <Typography variant="body1">
-            <strong>{t.partLibrary.totalQuantity}:</strong> {validFiles.reduce((sum, f) => sum + (f.quantity || 0), 0)}
-          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5, flexWrap: 'wrap' }}>
+            <Typography variant="body1">
+              <strong>{t.partLibrary.totalParts}:</strong> {validFiles.length}
+            </Typography>
+            <Typography variant="body1">
+              <strong>{t.partLibrary.totalQuantity}:</strong> {validFiles.reduce((sum, f) => sum + (f.quantity || 0), 0)}
+            </Typography>
+            {materialCostsByType.length > 0 && nestedMaterialTotal > 0 && (
+              <Chip
+                size="small"
+                color="success"
+                variant="outlined"
+                label={
+                  guestRestricted
+                    ? language === 'vi'
+                      ? `Vật tư đã xếp phôi (${nestedAreaTotal.toFixed(2)} m²)`
+                      : `Nested material (${nestedAreaTotal.toFixed(2)} m²)`
+                    : language === 'vi'
+                      ? `Vật tư sau xếp phôi: ${formatCurrency(nestedMaterialTotal)} (${nestedAreaTotal.toFixed(2)} m²)`
+                      : `Nested Material: ${formatCurrency(nestedMaterialTotal)} (${nestedAreaTotal.toFixed(2)} m²)`
+                }
+                sx={{ fontWeight: 700 }}
+              />
+            )}
+          </Box>
           <Typography
             variant="h6"
             color="primary"
@@ -1943,6 +2183,23 @@ export default function PartLibrary() {
             ) : (
               formatCurrency(validFiles.reduce((sum, f) => sum + (f.totalFabricationCost || 0), 0))
             )}
+          </Typography>
+        </Box>
+        <Box
+          data-testid="partlibrary-material-pricing-note"
+          sx={{
+            mt: 0.75,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.6,
+            color: 'text.secondary',
+          }}
+        >
+          <InfoOutlinedIcon sx={{ fontSize: 15, color: 'info.main', flexShrink: 0 }} />
+          <Typography variant="caption" color="text.secondary">
+            {language === 'vi'
+              ? 'Giá hiển thị ở bảng này chỉ gồm phí gia công (cắt laser, đục lỗ, chấn & công đoạn phụ). Tiền vật tư tấm tôn (đã tính đủ phần phôi xương bỏ đi sau khi xếp chung tấm) được chốt chính xác ở Bước 3: Bố trí cắt (Nesting).'
+              : 'Prices shown here cover fabrication only (laser cutting, piercing, bending & operations). Actual sheet material cost (including shared-sheet nesting scrap/skeleton) is finalized in Step 3: Nesting.'}
           </Typography>
         </Box>
       </Paper>

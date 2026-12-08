@@ -64,6 +64,10 @@ import {
 } from '../../utils/materialSelectionMode';
 import type { DxfFile } from '../../types/quote';
 import type { AnnotationSourceTier } from '@smart-cut/core/services/cadTextAnnotationParser';
+import {
+  describeCadMaterialWarning,
+  hasCompleteDraftMaterial,
+} from './triageMaterialHelpers';
 
 export interface DwgDxfInspectorModalProps {
   open: boolean;
@@ -125,6 +129,7 @@ export default function DwgDxfInspectorModal({
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [qtyDraft, setQtyDraft] = useState<string>('1');
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [showMissingMaterialGuard, setShowMissingMaterialGuard] = useState<boolean>(false);
 
   // Load workshop materials & material-selector prefs if not supplied via prop
   useEffect(() => {
@@ -160,6 +165,7 @@ export default function DwgDxfInspectorModal({
     setActiveAnalysis(queueItem.analysis);
     setApplyUnitScale(true);
     setDeduplicateMode(true);
+    setShowMissingMaterialGuard(false);
   }, [queueItem]);
 
   // Re-evaluate routing & rebuild editable draft rows when analysis / dedupMode / materials change
@@ -232,11 +238,12 @@ export default function DwgDxfInspectorModal({
   };
 
   const handleApplyMaterialToAllChecked = () => {
-    if (!selectedDraft?.selectedMaterial) return;
+    if (!hasCompleteDraftMaterial(selectedDraft?.selectedMaterial) || !selectedDraft?.selectedMaterial) return;
     const mat = { ...selectedDraft.selectedMaterial };
     setDrafts((prev) =>
       prev.map((d) => (d.checked ? { ...d, selectedMaterial: { ...mat } } : d)),
     );
+    setShowMissingMaterialGuard(false);
   };
 
   const handleCommit = async () => {
@@ -267,10 +274,32 @@ export default function DwgDxfInspectorModal({
   const excludedDrafts = drafts.filter((d) => d.isRestoredExcluded);
   const checkedDrafts = drafts.filter((d) => d.checked);
   const totalCheckedUnits = checkedDrafts.reduce((sum, d) => sum + Math.max(1, d.quantity), 0);
-  const checkedWithMaterialCount = checkedDrafts.filter((d) => Boolean(d.selectedMaterial)).length;
+  const missingMaterialDrafts = checkedDrafts.filter(
+    (d) => !hasCompleteDraftMaterial(d.selectedMaterial),
+  );
+  const checkedWithMaterialCount = checkedDrafts.length - missingMaterialDrafts.length;
+  const selectedMaterialWarning = selectedDraft
+    ? describeCadMaterialWarning({
+        annotation: selectedDraft.annotation,
+        selectedMaterial: selectedDraft.selectedMaterial,
+        materials,
+        selectionPrefs,
+        language,
+      })
+    : null;
   const rawPartCount = activeAnalysis.partCount;
   const uniqueSkuCount = routingSummary?.dedupGroups.length ?? rawPartCount;
   const excludedCount = activeAnalysis.excludedNoiseItems?.length ?? 0;
+
+  const handlePrimaryCommitClick = () => {
+    if (missingMaterialDrafts.length > 0 && !showMissingMaterialGuard) {
+      setSelectedItemId(missingMaterialDrafts[0].itemId);
+      setShowMissingMaterialGuard(true);
+      return;
+    }
+    setShowMissingMaterialGuard(false);
+    void handleCommit();
+  };
 
   return (
     <Dialog
@@ -533,7 +562,7 @@ export default function DwgDxfInspectorModal({
                           '& .MuiChip-label': { px: 0.6 },
                         }}
                       />
-                      {draft.selectedMaterial ? (
+                      {hasCompleteDraftMaterial(draft.selectedMaterial) && draft.selectedMaterial ? (
                         <Chip
                           size="small"
                           icon={
@@ -562,6 +591,21 @@ export default function DwgDxfInspectorModal({
                             fontWeight: 600,
                             bgcolor: '#fef3c7',
                             color: '#92400e',
+                            '& .MuiChip-label': { px: 0.5 },
+                          }}
+                        />
+                      ) : draft.checked ? (
+                        <Chip
+                          size="small"
+                          icon={<WarningAmberIcon sx={{ fontSize: '12px !important' }} />}
+                          label={isVi ? 'Thiếu độ dày / VL' : 'Missing Mat./Thk'}
+                          data-testid={`triage-missing-mat-chip-${draft.itemId}`}
+                          sx={{
+                            height: 18,
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            bgcolor: '#ffedd5',
+                            color: '#9a3412',
                             '& .MuiChip-label': { px: 0.5 },
                           }}
                         />
@@ -789,15 +833,17 @@ export default function DwgDxfInspectorModal({
                   p: 1.25,
                   borderRadius: 1.5,
                   bgcolor:
+                    hasCompleteDraftMaterial(selectedDraft.selectedMaterial) &&
                     selectedDraft.annotation?.materialMatch.status === 'auto_matched'
                       ? '#f0fdf4'
-                      : selectedDraft.annotation?.materialMatch.status === 'needs_review'
+                      : selectedMaterialWarning
                         ? '#fffbeb'
                         : '#f8fafc',
                   borderColor:
+                    hasCompleteDraftMaterial(selectedDraft.selectedMaterial) &&
                     selectedDraft.annotation?.materialMatch.status === 'auto_matched'
                       ? '#bbf7d0'
-                      : selectedDraft.annotation?.materialMatch.status === 'needs_review'
+                      : selectedMaterialWarning
                         ? '#fde68a'
                         : '#e2e8f0',
                 }}
@@ -845,12 +891,59 @@ export default function DwgDxfInspectorModal({
                   </Typography>
                 )}
 
-                {selectedDraft.annotation?.materialMatch.status === 'needs_review' && (
-                  <Typography variant="caption" sx={{ color: '#b45309', display: 'block', mt: 0.75, fontWeight: 600 }}>
-                    {isVi
-                      ? '⚠️ Chưa khớp đủ Vật liệu / Độ dày trong kho xưởng — vui lòng chọn thủ công bên dưới.'
-                      : '⚠️ Material / thickness not found in workshop stock — please pick manually below.'}
-                  </Typography>
+                {selectedMaterialWarning && (
+                  <Box
+                    data-testid={
+                      selectedMaterialWarning.kind === 'missing'
+                        ? 'triage-missing-material-warning'
+                        : 'triage-mismatch-material-warning'
+                    }
+                    sx={{ mt: 0.75 }}
+                  >
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: selectedMaterialWarning.kind === 'missing' ? '#9a3412' : '#b45309',
+                        display: 'block',
+                        fontWeight: 600,
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      ⚠️ {selectedMaterialWarning.message}
+                    </Typography>
+                    {selectedMaterialWarning.quickApplyFallback && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="warning"
+                        data-testid="triage-quick-apply-thickness-btn"
+                        onClick={() => {
+                          const fb = selectedMaterialWarning.quickApplyFallback!;
+                          updateDraft(selectedDraft.itemId, (d) => ({
+                            ...d,
+                            selectedMaterial: {
+                              group: fb.group,
+                              grade: fb.grade,
+                              thickness: fb.thickness,
+                            },
+                          }));
+                        }}
+                        sx={{
+                          mt: 0.75,
+                          textTransform: 'none',
+                          fontWeight: 700,
+                          fontSize: '0.74rem',
+                          py: 0.25,
+                          px: 1,
+                          bgcolor: '#ffffff',
+                        }}
+                      >
+                        {isVi
+                          ? `⚡ Dùng nhanh: ${selectedMaterialWarning.quickApplyFallback.label}`
+                          : `⚡ Quick apply: ${selectedMaterialWarning.quickApplyFallback.label}`}
+                      </Button>
+                    )}
+                  </Box>
                 )}
 
                 {selectedDraft.quantityWarning === 'shared_total_matches_instances' && (
@@ -909,19 +1002,19 @@ export default function DwgDxfInspectorModal({
                   materials={selectorMaterials}
                   selected={selectedDraft.selectedMaterial}
                   selectionPrefs={selectionPrefs}
-                  onChange={(nextMat) =>
+                  onChange={(nextMat) => {
                     updateDraft(selectedDraft.itemId, (d) => ({
                       ...d,
                       selectedMaterial: nextMat,
-                    }))
-                  }
+                    }));
+                  }}
                 />
               </Box>
 
               {/* Apply Material to All Checked Parts */}
               <Tooltip
                 title={
-                  selectedDraft.selectedMaterial
+                  hasCompleteDraftMaterial(selectedDraft.selectedMaterial)
                     ? ''
                     : isVi
                       ? 'Hãy chọn vật liệu trước'
@@ -934,7 +1027,7 @@ export default function DwgDxfInspectorModal({
                     variant="outlined"
                     fullWidth
                     startIcon={<DoneAllIcon fontSize="small" />}
-                    disabled={!selectedDraft.selectedMaterial || checkedDrafts.length < 2}
+                    disabled={!hasCompleteDraftMaterial(selectedDraft.selectedMaterial) || checkedDrafts.length < 2}
                     onClick={handleApplyMaterialToAllChecked}
                     data-testid="triage-apply-material-all-btn"
                     sx={{ textTransform: 'none', fontWeight: 600 }}
@@ -954,6 +1047,39 @@ export default function DwgDxfInspectorModal({
         </Box>
       </DialogContent>
 
+      {/* Missing Material Soft-Guard Banner */}
+      {showMissingMaterialGuard && missingMaterialDrafts.length > 0 && (
+        <Alert
+          severity="warning"
+          data-testid="triage-missing-material-guard"
+          sx={{
+            borderRadius: 0,
+            borderTop: '1px solid #fde68a',
+            py: 0.5,
+            alignItems: 'center',
+          }}
+          action={
+            <Button
+              size="small"
+              color="warning"
+              variant="outlined"
+              data-testid="triage-force-push-btn"
+              onClick={() => {
+                setShowMissingMaterialGuard(false);
+                void handleCommit();
+              }}
+              sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}
+            >
+              {isVi ? 'Vẫn đưa vào (chọn sau ở Thư viện)' : 'Add anyway (set later)'}
+            </Button>
+          }
+        >
+          {isVi
+            ? `Còn ${missingMaterialDrafts.length} chi tiết chưa chọn độ dày / vật liệu (${missingMaterialDrafts[0].name}). Vui lòng chọn ở cột phải trước khi tiếp tục.`
+            : `${missingMaterialDrafts.length} selected part(s) still missing material / thickness (${missingMaterialDrafts[0].name}). Please select on the right first.`}
+        </Alert>
+      )}
+
       {/* Footer Action Bar */}
       <DialogActions
         sx={{
@@ -966,11 +1092,33 @@ export default function DwgDxfInspectorModal({
           gap: 1,
         }}
       >
-        <Typography variant="body2" sx={{ color: '#334155', fontWeight: 600 }}>
-          {isVi
-            ? `Đã chọn ${checkedDrafts.length} mã • Tổng ${totalCheckedUnits} cái • ${checkedWithMaterialCount}/${checkedDrafts.length} đủ vật liệu`
-            : `Selected ${checkedDrafts.length} SKU(s) • Total ${totalCheckedUnits} pcs • ${checkedWithMaterialCount}/${checkedDrafts.length} material assigned`}
-        </Typography>
+        <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap">
+          <Typography variant="body2" sx={{ color: '#334155', fontWeight: 600 }}>
+            {isVi
+              ? `Đã chọn ${checkedDrafts.length} mã • Tổng ${totalCheckedUnits} cái • ${checkedWithMaterialCount}/${checkedDrafts.length} đủ vật liệu`
+              : `Selected ${checkedDrafts.length} SKU(s) • Total ${totalCheckedUnits} pcs • ${checkedWithMaterialCount}/${checkedDrafts.length} material assigned`}
+          </Typography>
+          {missingMaterialDrafts.length > 0 && (
+            <Chip
+              size="small"
+              icon={<WarningAmberIcon sx={{ fontSize: '14px !important' }} />}
+              label={
+                isVi
+                  ? `Còn ${missingMaterialDrafts.length} mã thiếu độ dày`
+                  : `${missingMaterialDrafts.length} missing thickness`
+              }
+              onClick={() => setSelectedItemId(missingMaterialDrafts[0].itemId)}
+              sx={{
+                height: 22,
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                bgcolor: '#ffedd5',
+                color: '#9a3412',
+                cursor: 'pointer',
+              }}
+            />
+          )}
+        </Stack>
 
         <Stack direction="row" spacing={1.25}>
           <Button onClick={onClose} color="inherit" sx={{ textTransform: 'none', fontWeight: 600 }}>
@@ -981,7 +1129,7 @@ export default function DwgDxfInspectorModal({
           <Button
             variant="contained"
             disabled={checkedDrafts.length === 0 || submitting}
-            onClick={() => void handleCommit()}
+            onClick={handlePrimaryCommitClick}
             endIcon={submitting ? <CircularProgress size={16} color="inherit" /> : <ArrowForwardIcon />}
             data-testid="triage-push-to-quote-btn"
             sx={{

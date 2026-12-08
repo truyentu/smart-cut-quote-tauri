@@ -58,6 +58,7 @@ import { getAllClients, getAppSettings, getCompanyInfo, updateAppSettings } from
 import type { AppSettings, CompanyInfo } from '../services/database/types';
 import { Client, QuoteSummary } from '../types/quote';
 import DxfThumbnail from '../components/Viewer/DxfThumbnail';
+import SmartHintTooltip from '../components/Common/SmartHintTooltip';
 import PartThumbnail from '../components/Viewer/PartThumbnail';
 import { formatCurrency } from '../lib/formatCurrency';
 import EditCostPanel from '../components/EditCost/EditCostPanel';
@@ -1747,94 +1748,106 @@ export default function Summary() {
 
               {/* Primary Export & Quick Actions */}
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <Button
-                  variant={guestRestricted ? 'outlined' : 'contained'}
-                  size="large"
-                  fullWidth
-                  startIcon={
-                    guestRestricted ? (
-                      <LockOutlinedIcon />
-                    ) : loading ? (
-                      <CircularProgress size={18} color="inherit" />
-                    ) : (
-                      <SaveIcon />
-                    )
-                  }
-                  onClick={handleSave}
-                  disabled={loading}
-                  color={guestRestricted ? 'warning' : 'primary'}
-                  data-testid="summary-save-pdf-btn"
-                >
-                  {loading
-                    ? (currentQuoteId ? 'Đang cập nhật...' : 'Đang lưu...')
-                    : (currentQuoteId ? 'Cập nhật & Xuất PDF' : 'Lưu & Xuất PDF')
-                  }
-                </Button>
+                <SmartHintTooltip hintId="summary.saveAndPdf" wrapDisabled fullWidth placement="top">
+                  <Button
+                    variant={guestRestricted ? 'outlined' : 'contained'}
+                    size="large"
+                    fullWidth
+                    startIcon={
+                      guestRestricted ? (
+                        <LockOutlinedIcon />
+                      ) : loading ? (
+                        <CircularProgress size={18} color="inherit" />
+                      ) : (
+                        <SaveIcon />
+                      )
+                    }
+                    onClick={handleSave}
+                    disabled={loading}
+                    color={guestRestricted ? 'warning' : 'primary'}
+                    data-testid="summary-save-pdf-btn"
+                  >
+                    {loading
+                      ? (currentQuoteId ? 'Đang cập nhật...' : 'Đang lưu...')
+                      : (currentQuoteId ? 'Cập nhật & Xuất PDF' : 'Lưu & Xuất PDF')
+                    }
+                  </Button>
+                </SmartHintTooltip>
 
                 <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+                  <SmartHintTooltip hintId="summary.copyZalo" wrapDisabled fullWidth placement="top">
+                    <Button
+                      variant="outlined"
+                      color={guestRestricted ? 'warning' : 'success'}
+                      size="small"
+                      fullWidth
+                      startIcon={guestRestricted ? <LockOutlinedIcon fontSize="small" /> : <ContentCopyIcon />}
+                      onClick={handleCopyZalo}
+                      data-testid="summary-copy-zalo-btn"
+                    >
+                      {t.summary.copyZalo}
+                    </Button>
+                  </SmartHintTooltip>
+                  <SmartHintTooltip hintId="summary.exportExcel" wrapDisabled fullWidth placement="top">
+                    <Button
+                      variant="outlined"
+                      color={guestRestricted ? 'warning' : 'info'}
+                      size="small"
+                      fullWidth
+                      startIcon={
+                        guestRestricted ? (
+                          <LockOutlinedIcon fontSize="small" />
+                        ) : exportingExcel ? (
+                          <CircularProgress size={14} />
+                        ) : (
+                          <TableViewIcon />
+                        )
+                      }
+                      onClick={handleExportExcel}
+                      disabled={exportingExcel}
+                      data-testid="summary-export-excel-btn"
+                    >
+                      {t.summary.exportExcel}
+                    </Button>
+                  </SmartHintTooltip>
+                </Box>
+
+                <SmartHintTooltip hintId="summary.exportJobSheet" wrapDisabled fullWidth placement="top">
                   <Button
                     variant="outlined"
-                    color={guestRestricted ? 'warning' : 'success'}
+                    color={guestRestricted ? 'warning' : 'secondary'}
                     size="small"
-                    startIcon={guestRestricted ? <LockOutlinedIcon fontSize="small" /> : <ContentCopyIcon />}
-                    onClick={handleCopyZalo}
-                    data-testid="summary-copy-zalo-btn"
-                  >
-                    {t.summary.copyZalo}
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    color={guestRestricted ? 'warning' : 'info'}
-                    size="small"
+                    fullWidth
                     startIcon={
                       guestRestricted ? (
                         <LockOutlinedIcon fontSize="small" />
-                      ) : exportingExcel ? (
+                      ) : exportingJobSheet ? (
                         <CircularProgress size={14} />
                       ) : (
-                        <TableViewIcon />
+                        <AssignmentOutlinedIcon />
                       )
                     }
-                    onClick={handleExportExcel}
-                    disabled={exportingExcel}
-                    data-testid="summary-export-excel-btn"
+                    onClick={handleExportJobSheet}
+                    disabled={exportingJobSheet}
+                    data-testid="summary-export-jobsheet-btn"
                   >
-                    {t.summary.exportExcel}
+                    {exportingJobSheet ? t.nesting.exportingJobSheet : t.nesting.exportJobSheet}
                   </Button>
-                </Box>
+                </SmartHintTooltip>
 
-                <Button
-                  variant="outlined"
-                  color={guestRestricted ? 'warning' : 'secondary'}
-                  size="small"
-                  fullWidth
-                  startIcon={
-                    guestRestricted ? (
-                      <LockOutlinedIcon fontSize="small" />
-                    ) : exportingJobSheet ? (
-                      <CircularProgress size={14} />
-                    ) : (
-                      <AssignmentOutlinedIcon />
-                    )
-                  }
-                  onClick={handleExportJobSheet}
-                  disabled={exportingJobSheet}
-                  data-testid="summary-export-jobsheet-btn"
-                >
-                  {exportingJobSheet ? t.nesting.exportingJobSheet : t.nesting.exportJobSheet}
-                </Button>
-
-                <Button
-                  variant="text"
-                  color={guestRestricted ? 'warning' : 'primary'}
-                  size="small"
-                  fullWidth
-                  startIcon={guestRestricted ? <LockOutlinedIcon fontSize="small" /> : <MonetizationOnIcon />}
-                  onClick={handleOpenEditCost}
-                  data-testid="summary-edit-cost-btn"
-                >
-                  {t.summary.editCostBreakdown}
-                </Button>
+                <SmartHintTooltip hintId="summary.editCost" wrapDisabled fullWidth placement="top">
+                  <Button
+                    variant="text"
+                    color={guestRestricted ? 'warning' : 'primary'}
+                    size="small"
+                    fullWidth
+                    startIcon={guestRestricted ? <LockOutlinedIcon fontSize="small" /> : <MonetizationOnIcon />}
+                    onClick={handleOpenEditCost}
+                    data-testid="summary-edit-cost-btn"
+                  >
+                    {t.summary.editCostBreakdown}
+                  </Button>
+                </SmartHintTooltip>
               </Box>
 
               {success && (

@@ -17,6 +17,7 @@ import { getSettings } from '../../services/pricingServiceV2';
 import { useQuoteStore } from '../../stores/quoteStore';
 import type { MaterialStock } from '../../services/database/types';
 import {
+  buildDxfMaterialFieldsFromStock,
   DEFAULT_MATERIAL_SELECTION_PREFS,
   extractMaterialSelectionPrefs,
   type MaterialSelectionPrefs,
@@ -88,6 +89,7 @@ export default function MultiPartPreviewContainer({
     }
   };
   const [materials, setMaterials] = useState<SplitPreviewMaterial[]>([]);
+  const [dbMaterials, setDbMaterials] = useState<MaterialStock[]>([]);
   const [selectionPrefs, setSelectionPrefs] = useState<MaterialSelectionPrefs>(
     DEFAULT_MATERIAL_SELECTION_PREFS
   );
@@ -141,14 +143,15 @@ export default function MultiPartPreviewContainer({
   const loadMaterials = async () => {
     try {
       setLoading(true);
-      const [dbMaterials, appSettings] = await Promise.all([
+      const [loadedDbMaterials, appSettings] = await Promise.all([
         getAllMaterials(),
         getSettings().catch(() => null),
       ]);
+      setDbMaterials(loadedDbMaterials);
       setSelectionPrefs(extractMaterialSelectionPrefs(appSettings));
 
       // Convert to SplitPreviewMaterial format
-      const splitMaterials: SplitPreviewMaterial[] = dbMaterials.map((mat: MaterialStock) => ({
+      const splitMaterials: SplitPreviewMaterial[] = loadedDbMaterials.map((mat: MaterialStock) => ({
         id: mat.id,
         group: mat.name, // 'name' is used as group (Steel, Aluminum, etc.)
         grade: mat.grade,
@@ -172,6 +175,13 @@ export default function MultiPartPreviewContainer({
     () => getExistingConfigFromStore(selectedPartIndex),
     [getExistingConfigFromStore, selectedPartIndex]
   );
+
+  const existingQuantityForSelectedPart = useMemo(() => {
+    const part = parts[selectedPartIndex];
+    if (!part?.fileId) return 1;
+    const file = files.find((f) => f.id === part.fileId);
+    return file?.quantity || 1;
+  }, [parts, selectedPartIndex, files]);
 
   // Convert part data to DetectedPart format
   // IMPORTANT: Use parts[selectedPartIndex].detectionId for partEntityMapping lookup,
@@ -205,24 +215,60 @@ export default function MultiPartPreviewContainer({
     partEntityMappingKeys: originalDxfData.partEntityMapping ? Array.from(originalDxfData.partEntityMapping.keys()) : [],
   });
 
+  // Live auto-save when material or quantity changes in SplitPreviewPanel
+  const handleLiveConfigChange = useCallback(
+    (patch: {
+      material?: { group: string; grade: string; thickness: number };
+      quantity: number;
+    }) => {
+      const currentPart = parts[selectedPartIndex];
+      if (!currentPart?.fileId) return;
+
+      if (patch.material?.group && patch.material?.grade && patch.material?.thickness > 0) {
+        const spec = dbMaterials.find(
+          (m) =>
+            m.name === patch.material!.group &&
+            m.grade === patch.material!.grade &&
+            Math.abs(Number(m.thickness) - Number(patch.material!.thickness)) <= 0.05,
+        );
+        updateFile(currentPart.fileId, {
+          ...(spec
+            ? buildDxfMaterialFieldsFromStock(spec)
+            : {
+                materialGroup: patch.material.group,
+                materialGrade: patch.material.grade,
+                materialThickness: patch.material.thickness,
+              }),
+          quantity: patch.quantity,
+        });
+      } else {
+        updateFile(currentPart.fileId, { quantity: patch.quantity });
+      }
+    },
+    [selectedPartIndex, parts, dbMaterials, updateFile],
+  );
+
   // Handle configuration apply - sync directly to quoteStore (no local state needed)
   const handleApplyConfiguration = useCallback(
     (config: PartConfiguration) => {
       // Sync configuration to quoteStore if fileId is available
       const currentPart = parts[selectedPartIndex];
       if (currentPart?.fileId && config.material) {
-        console.log('🔄 Syncing configuration to quoteStore:', {
-          fileId: currentPart.fileId,
-          materialGroup: config.material.group,
-          materialGrade: config.material.grade,
-          materialThickness: config.material.thickness,
-          quantity: config.quantity,
-        });
-
+        const mat = config.material;
+        const spec = dbMaterials.find(
+          (m) =>
+            m.name === mat.group &&
+            m.grade === mat.grade &&
+            Math.abs(Number(m.thickness) - Number(mat.thickness)) <= 0.05,
+        );
         updateFile(currentPart.fileId, {
-          materialGroup: config.material.group,
-          materialGrade: config.material.grade,
-          materialThickness: config.material.thickness,
+          ...(spec
+            ? buildDxfMaterialFieldsFromStock(spec)
+            : {
+                materialGroup: mat.group,
+                materialGrade: mat.grade,
+                materialThickness: mat.thickness,
+              }),
           quantity: config.quantity,
         });
       }
@@ -237,7 +283,7 @@ export default function MultiPartPreviewContainer({
         setSelectedPartIndex(selectedPartIndex + 1);
       }
     },
-    [selectedPartIndex, parts, onConfigurationApplied, updateFile]
+    [selectedPartIndex, parts, dbMaterials, onConfigurationApplied, updateFile]
   );
 
   // Navigation handlers
@@ -360,7 +406,9 @@ export default function MultiPartPreviewContainer({
           originalDxfData={originalDxfData}
           materials={materials}
           onApplyConfiguration={handleApplyConfiguration}
+          onLiveConfigChange={handleLiveConfigChange}
           existingConfig={existingConfigForSelectedPart}
+          existingQuantity={existingQuantityForSelectedPart}
           totalParts={parts.length}
           currentPartIndex={selectedPartIndex}
           selectionPrefs={selectionPrefs}

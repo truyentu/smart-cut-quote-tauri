@@ -35,6 +35,7 @@ import { PhotoToCadModal } from '../features/photo-to-cad/components/PhotoToCadM
 import QuickPartDialog from '../components/QuickPart/QuickPartDialog';
 import { getAppPlatform, isWebPlatform } from '../platform';
 import FileUploadButton from '../components/FileList/FileUploadButton';
+import SmartHintTooltip from '../components/Common/SmartHintTooltip';
 import FileListGrid from '../components/FileList/FileListGrid';
 import PartViewer from '../components/Viewer/PartViewer';
 import DxfThumbnail from '../components/Viewer/DxfThumbnail';
@@ -989,75 +990,89 @@ export default function FileUpload() {
         <Typography variant="h4" sx={{ fontSize: { xs: '1.5rem', lg: '1.85rem', xl: '2.125rem' } }}>{t.upload.title}</Typography>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           {(webMode || guestMode !== 'none') && (
+            <SmartHintTooltip hintId="upload.loadSamples" wrapDisabled placement="bottom">
+              <Button
+                variant="contained"
+                color="warning"
+                startIcon={
+                  loadingSamples ? (
+                    <CircularProgress size={16} color="inherit" />
+                  ) : (
+                    <AutoFixHighIcon />
+                  )
+                }
+                disabled={loadingSamples || processing}
+                onClick={() => void handleLoadSampleParts()}
+                data-testid="upload-load-sample-parts-btn"
+                sx={{ fontWeight: 700 }}
+              >
+                {loadingSamples
+                  ? isVi
+                    ? 'Đang tải mẫu...'
+                    : 'Loading...'
+                  : isVi
+                    ? 'Tải 3 chi tiết mẫu chạy thử'
+                    : 'Load 3 Sample Parts'}
+              </Button>
+            </SmartHintTooltip>
+          )}
+          <SmartHintTooltip hintId="upload.quickPart" placement="bottom">
             <Button
-              variant="contained"
-              color="warning"
-              startIcon={
-                loadingSamples ? (
-                  <CircularProgress size={16} color="inherit" />
-                ) : (
-                  <AutoFixHighIcon />
-                )
-              }
-              disabled={loadingSamples || processing}
-              onClick={() => void handleLoadSampleParts()}
-              data-testid="upload-load-sample-parts-btn"
+              variant="outlined"
+              color="secondary"
+              startIcon={<WidgetsOutlinedIcon />}
+              onClick={() => setQuickPartOpen(true)}
+            >
+              {t.upload.quickStandardPart}
+            </Button>
+          </SmartHintTooltip>
+          <SmartHintTooltip hintId="library.drawNewPart" wrapDisabled placement="bottom">
+            <NewPartButton origin="/upload" />
+          </SmartHintTooltip>
+          <SmartHintTooltip hintId="upload.fromPhoto" wrapDisabled placement="bottom">
+            <PhotoToCadButton
+              origin="/upload"
+              externalQueuePaths={droppedImagePaths}
+              onClearExternalPaths={() => setDroppedImagePaths([])}
+              onAddedToQuote={(ids) => {
+                if (ids[0]) setSelectedFileId(ids[0]);
+              }}
+            />
+          </SmartHintTooltip>
+          <SmartHintTooltip hintId="upload.pickFiles" wrapDisabled placement="bottom">
+            <Button
+              variant="outlined"
+              color="info"
+              startIcon={<ViewInArIcon />}
+              disabled={processing}
+              onClick={() => void handlePickStepFiles()}
+              data-testid="upload-step-3d-btn"
               sx={{ fontWeight: 700 }}
             >
-              {loadingSamples
-                ? isVi
-                  ? 'Đang tải mẫu...'
-                  : 'Loading...'
-                : isVi
-                  ? 'Tải 3 chi tiết mẫu chạy thử'
-                  : 'Load 3 Sample Parts'}
+              {isVi ? 'Nạp 3D .STEP' : 'Upload 3D .STEP'}
             </Button>
-          )}
-          <Button
-            variant="outlined"
-            color="secondary"
-            startIcon={<WidgetsOutlinedIcon />}
-            onClick={() => setQuickPartOpen(true)}
-          >
-            {t.upload.quickStandardPart}
-          </Button>
-          <NewPartButton origin="/upload" />
-          <PhotoToCadButton
-            origin="/upload"
-            externalQueuePaths={droppedImagePaths}
-            onClearExternalPaths={() => setDroppedImagePaths([])}
-            onAddedToQuote={(ids) => {
-              if (ids[0]) setSelectedFileId(ids[0]);
-            }}
-          />
-          <Button
-            variant="outlined"
-            color="info"
-            startIcon={<ViewInArIcon />}
-            disabled={processing}
-            onClick={() => void handlePickStepFiles()}
-            data-testid="upload-step-3d-btn"
-            sx={{ fontWeight: 700 }}
-          >
-            {isVi ? 'Nạp 3D .STEP' : 'Upload 3D .STEP'}
-          </Button>
-          <FileUploadButton
-            onFilesUploaded={handleFilesUploaded}
-            onInspectorQueueItems={enqueueDxfInspectorItems}
-            allowStepFiles={!isMobile}
-            onStepFilesSelected={(stepPaths, stepNames) =>
-              enqueueStepInspectorPaths(stepPaths, stepNames)
-            }
-          />
+          </SmartHintTooltip>
+          <SmartHintTooltip hintId="upload.pickFiles" wrapDisabled placement="bottom">
+            <FileUploadButton
+              onFilesUploaded={handleFilesUploaded}
+              onInspectorQueueItems={enqueueDxfInspectorItems}
+              allowStepFiles={!isMobile}
+              onStepFilesSelected={(stepPaths, stepNames) =>
+                enqueueStepInspectorPaths(stepPaths, stepNames)
+              }
+            />
+          </SmartHintTooltip>
           {files.length > 0 && (
-            <Button
-              variant="contained"
-              color="success"
-              endIcon={<ArrowForwardIcon />}
-              onClick={handleNext}
-            >
-              {t.upload.goToLibrary} ({files.length})
-            </Button>
+            <SmartHintTooltip hintId="upload.nextToLibrary" placement="bottom">
+              <Button
+                variant="contained"
+                color="success"
+                endIcon={<ArrowForwardIcon />}
+                onClick={handleNext}
+              >
+                {t.upload.goToLibrary} ({files.length})
+              </Button>
+            </SmartHintTooltip>
           )}
         </Box>
       </Box>

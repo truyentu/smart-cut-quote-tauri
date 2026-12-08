@@ -47,6 +47,7 @@ import { PhotoToCadModal } from '../features/photo-to-cad/components/PhotoToCadM
 import FeedbackDialog from '../components/Feedback/FeedbackDialog';
 import MobileMiniCadRedirect from '../components/SaaS/MobileMiniCadRedirect';
 import TrialLimitReachedDialog from '../components/SaaS/TrialLimitReachedDialog';
+import SmartHintTooltip from '../components/Common/SmartHintTooltip';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import {
   isWebAuthModalOpen,
@@ -769,20 +770,52 @@ function MiniCadWorkspace() {
           <button type="button" className="acad-qat-btn" aria-label="Open DXF" disabled={blocked} onClick={() => void files.requestOpen()} title="Open ASCII DXF (Ctrl+O)">
             <CadIcon name="open" size={15} />
           </button>
-          <button type="button" className={`acad-qat-btn ${guestRestricted ? 'is-guest-locked' : ''}`} aria-label="Save DXF" disabled={blocked || (!guestRestricted && !dirty)} onClick={() => void files.save()} title={guestRestricted ? 'Đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để lưu DXF (Ctrl+S)' : 'Save DXF (Ctrl+S)'}>
-            <CadIcon name="save" size={15} />
-          </button>
-          <button type="button" className={`acad-qat-btn ${guestRestricted ? 'is-guest-locked' : ''}`} aria-label="Save DXF As" disabled={blocked} onClick={() => void files.saveAs()} title={guestRestricted ? 'Đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để lưu DXF As (Ctrl+Shift+S)' : 'Save DXF As (Ctrl+Shift+S)'}>
-            <CadIcon name="saveAs" size={15} />
-          </button>
+          <SmartHintTooltip
+            hintId="cad.saveDxf"
+            fallbackTitle={guestRestricted ? 'Đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để lưu DXF (Ctrl+S)' : 'Save DXF (Ctrl+S)'}
+            wrapDisabled
+            tone="dark"
+            placement="bottom"
+          >
+            <button type="button" className={`acad-qat-btn ${guestRestricted ? 'is-guest-locked' : ''}`} aria-label="Save DXF" disabled={blocked || (!guestRestricted && !dirty)} onClick={() => void files.save()}>
+              <CadIcon name="save" size={15} />
+            </button>
+          </SmartHintTooltip>
+          <SmartHintTooltip
+            hintId="cad.saveDxfAs"
+            fallbackTitle={guestRestricted ? 'Đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để lưu DXF As (Ctrl+Shift+S)' : 'Save DXF As (Ctrl+Shift+S)'}
+            wrapDisabled
+            tone="dark"
+            placement="bottom"
+          >
+            <button type="button" className={`acad-qat-btn ${guestRestricted ? 'is-guest-locked' : ''}`} aria-label="Save DXF As" disabled={blocked} onClick={() => void files.saveAs()}>
+              <CadIcon name="saveAs" size={15} />
+            </button>
+          </SmartHintTooltip>
           <span className="acad-qat-sep" aria-hidden="true" />
-          <button type="button" className={`acad-qat-btn ${guestRestricted ? 'is-guest-locked' : ''}`} aria-label="Export DXF copy" disabled={blocked} onClick={() => void files.exportCopy()} title={guestRestricted ? 'Đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để xuất DXF copy' : 'Export DXF copy'}>
-            <CadIcon name="export" size={15} />
-          </button>
-          <button type="button" className={`acad-qat-btn acad-qat-dxfplus ${guestRestricted ? 'is-guest-locked' : ''}`} aria-label="Export Forgiving DXF" disabled={blocked} onClick={() => void files.exportForgiving()} title={guestRestricted ? 'Đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để xuất Forgiving DXF+' : 'Export Forgiving DXF+ (R12..2018+ passthrough)'}>
-            <CadIcon name="dxfPlus" size={15} />
-            <span>DXF+</span>
-          </button>
+          <SmartHintTooltip
+            hintId="cad.exportDxfCopy"
+            fallbackTitle={guestRestricted ? 'Đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để xuất DXF copy' : 'Export DXF copy'}
+            wrapDisabled
+            tone="dark"
+            placement="bottom"
+          >
+            <button type="button" className={`acad-qat-btn ${guestRestricted ? 'is-guest-locked' : ''}`} aria-label="Export DXF copy" disabled={blocked} onClick={() => void files.exportCopy()}>
+              <CadIcon name="export" size={15} />
+            </button>
+          </SmartHintTooltip>
+          <SmartHintTooltip
+            hintId="cad.exportForgivingDxf"
+            fallbackTitle={guestRestricted ? 'Đăng ký qua SĐT Zalo (Miễn phí trải nghiệm sớm) để xuất Forgiving DXF+' : 'Export Forgiving DXF+ (R12..2018+ passthrough)'}
+            wrapDisabled
+            tone="dark"
+            placement="bottom"
+          >
+            <button type="button" className={`acad-qat-btn acad-qat-dxfplus ${guestRestricted ? 'is-guest-locked' : ''}`} aria-label="Export Forgiving DXF" disabled={blocked} onClick={() => void files.exportForgiving()}>
+              <CadIcon name="dxfPlus" size={15} />
+              <span>DXF+</span>
+            </button>
+          </SmartHintTooltip>
           <span className="acad-qat-sep" aria-hidden="true" />
           <button type="button" className="acad-qat-btn" aria-label="Undo" disabled={!undoStack.length && interaction.tool === 'select' && !interaction.selectionBox && !interaction.hotGrip && !interaction.inputText && interaction.angleLockDeg === null && !interaction.otrackPoints.length && !session.layers.pending() && !session.advanced.pending()} onClick={() => { session.undo(); setInput(''); }} title="Undo (Ctrl+Z)">
             <CadIcon name="undo" size={15} />
@@ -812,10 +845,20 @@ function MiniCadWorkspace() {
             </button>
           )}
           <button type="button" className="acad-btn-subtle" disabled={busy} onClick={() => setFeedbackOpen(true)}>💬 Góp ý</button>
-          <button type="button" className="acad-btn-subtle" disabled={busy} onClick={backToQuote}>Quay về báo giá</button>
+          <SmartHintTooltip hintId="cad.backToQuote" wrapDisabled tone="dark" placement="bottom">
+            <button type="button" className="acad-btn-subtle" disabled={busy} onClick={backToQuote}>Quay về báo giá</button>
+          </SmartHintTooltip>
           {workspace.editTarget
-            ? <button type="button" className="acad-btn-primary" disabled={blocked || !entities.size || !dirty} onClick={reviewChanges}>Kiểm tra thay đổi</button>
-            : <button type="button" className="acad-btn-primary" disabled={blocked || !!workspace.source || !cutEntities.length || cutFingerprint === workspace.addedFingerprint} onClick={reviewParts}>Kiểm tra part</button>}
+            ? (
+              <SmartHintTooltip hintId="cad.reviewParts" wrapDisabled tone="dark" placement="bottom">
+                <button type="button" className="acad-btn-primary" disabled={blocked || !entities.size || !dirty} onClick={reviewChanges}>Kiểm tra thay đổi</button>
+              </SmartHintTooltip>
+            )
+            : (
+              <SmartHintTooltip hintId="cad.reviewParts" wrapDisabled tone="dark" placement="bottom">
+                <button type="button" className="acad-btn-primary" disabled={blocked || !!workspace.source || !cutEntities.length || cutFingerprint === workspace.addedFingerprint} onClick={reviewParts}>Kiểm tra part</button>
+              </SmartHintTooltip>
+            )}
         </div>
       </header>
       <CadRibbon

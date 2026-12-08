@@ -71,6 +71,7 @@ import {
 } from '../../services/databaseBackupService';
 import { useI18n } from '../../i18n';
 import { getMobileSafeSnackbarProps, useResponsiveLayout } from '../../hooks/useResponsiveLayout';
+import { useUiPreferencesStore } from '../../stores/uiPreferencesStore';
 
 export default function CompanyTab() {
   const { t, language } = useI18n();
@@ -97,6 +98,8 @@ export default function CompanyTab() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [autoCrashReport, setAutoCrashReport] = useState<boolean>(() => getAutoCrashReportEnabled());
+  const showWorkflowHints = useUiPreferencesStore((s) => s.showWorkflowHints);
+  const setShowWorkflowHints = useUiPreferencesStore((s) => s.setShowWorkflowHints);
 
   // Payment / VietQR settings (stored in settings KV table)
   const [bankBin, setBankBin] = useState('');
@@ -700,6 +703,46 @@ export default function CompanyTab() {
                 : 'Khôi phục từ file backup...'}
             </Button>
           </Box>
+        </Paper>
+
+        {/* Smart Hover Tooltips & Workflow Hints */}
+        <Paper sx={{ p: 2 }}>
+          <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
+            {isVi
+              ? 'Gợi ý thao tác & Hướng dẫn quy trình khi rê chuột'
+              : 'Hover Tooltips & Workflow Guidance'}
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={showWorkflowHints}
+                data-testid="settings-workflow-hints-switch"
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setShowWorkflowHints(next);
+                  setSuccess(
+                    next
+                      ? isVi
+                        ? 'Đã bật gợi ý thao tác & hướng dẫn quy trình khi rê chuột'
+                        : 'Enabled hover tooltips & workflow hints'
+                      : isVi
+                        ? 'Đã tắt gợi ý thao tác khi rê chuột'
+                        : 'Disabled hover tooltips & workflow hints'
+                  );
+                }}
+              />
+            }
+            label={
+              isVi
+                ? 'Hiển thị mô tả nút bấm & gợi ý bước tiếp theo khi rê con trỏ chuột'
+                : 'Show button descriptions and next-step workflow guidance on hover'
+            }
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+            {isVi
+              ? 'Mặc định BẬT để hỗ trợ người mới làm quen nhanh với quy trình 4 bước (Tải lên → Thư viện → Bố trí → Tổng kết) và các thông số kỹ thuật như Đề-xê, Co-Edge. Khi đã quen tay, bạn có thể tắt ngay tại đây.'
+              : 'Enabled by default to guide new users through the 4-step workflow (Upload → Library → Nesting → Summary) and technical options. Turn off anytime once familiar.'}
+          </Typography>
         </Paper>
 
         {/* Telemetry / Auto Crash Reporting */}

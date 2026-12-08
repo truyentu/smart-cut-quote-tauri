@@ -12,6 +12,8 @@ import GridViewIcon from '@mui/icons-material/GridView';
 import DescriptionIcon from '@mui/icons-material/Description';
 import { useI18n } from '../../i18n';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
+import SmartHintTooltip from '../Common/SmartHintTooltip';
+import type { WorkflowNavId } from '../../data/workflowHints';
 
 const StepperContainer = styled(Box)(({ theme }) => ({
   display: 'flex',
@@ -129,11 +131,17 @@ export default function Stepper() {
   const location = useLocation();
   const { isMobile } = useResponsiveLayout();
 
-  const steps = [
-    { label: t.stepper.upload, shortLabel: isVi ? '1. File' : '1. Files', path: '/upload', icon: UploadFileIcon },
-    { label: t.stepper.library, shortLabel: isVi ? '2. Chi tiết' : '2. Parts', path: '/library', icon: SettingsIcon },
-    { label: t.stepper.nesting, shortLabel: isVi ? '3. Xếp phôi' : '3. Nest', path: '/nesting', icon: GridViewIcon },
-    { label: t.stepper.summary, shortLabel: isVi ? '4. Báo giá' : '4. Quote', path: '/summary', icon: DescriptionIcon },
+  const steps: Array<{
+    label: string;
+    shortLabel: string;
+    path: string;
+    icon: typeof UploadFileIcon;
+    workflowNavId: WorkflowNavId;
+  }> = [
+    { label: t.stepper.upload, shortLabel: isVi ? '1. File' : '1. Files', path: '/upload', icon: UploadFileIcon, workflowNavId: 'nav.upload' },
+    { label: t.stepper.library, shortLabel: isVi ? '2. Chi tiết' : '2. Parts', path: '/library', icon: SettingsIcon, workflowNavId: 'nav.library' },
+    { label: t.stepper.nesting, shortLabel: isVi ? '3. Xếp phôi' : '3. Nest', path: '/nesting', icon: GridViewIcon, workflowNavId: 'nav.nesting' },
+    { label: t.stepper.summary, shortLabel: isVi ? '4. Báo giá' : '4. Quote', path: '/summary', icon: DescriptionIcon, workflowNavId: 'nav.summary' },
   ];
 
   // Find current step index based on path
@@ -211,16 +219,18 @@ export default function Stepper() {
 
         return (
           <Box key={step.label} sx={{ display: 'flex', alignItems: 'center' }}>
-            <StepItem
-              active={isActive}
-              completed={isCompleted}
-              onClick={() => handleStep(step.path)}
-            >
-              <IconWrapper active={isActive || isCompleted}>
-                <Icon />
-              </IconWrapper>
-              <StepLabel active={isActive}>{step.label}</StepLabel>
-            </StepItem>
+            <SmartHintTooltip workflowNavId={step.workflowNavId} placement="bottom">
+              <StepItem
+                active={isActive}
+                completed={isCompleted}
+                onClick={() => handleStep(step.path)}
+              >
+                <IconWrapper active={isActive || isCompleted}>
+                  <Icon />
+                </IconWrapper>
+                <StepLabel active={isActive}>{step.label}</StepLabel>
+              </StepItem>
+            </SmartHintTooltip>
             {index < steps.length - 1 && <Connector completed={isCompleted} />}
           </Box>
         );

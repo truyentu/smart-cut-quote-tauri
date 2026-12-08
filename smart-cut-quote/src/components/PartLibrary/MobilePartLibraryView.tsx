@@ -441,10 +441,11 @@ export default function MobilePartLibraryView({
               <Button
                 size="small"
                 variant="contained"
-                color="primary"
+                color="success"
                 startIcon={
                   isCalculating ? <CircularProgress size={16} color="inherit" /> : <CalculateIcon />
                 }
+                endIcon={isCalculating ? undefined : <ArrowForwardIcon />}
                 disabled={isCalculating || validFiles.length === 0}
                 onClick={onRunNestingAndCalculateCost}
                 data-testid="partlibrary-tablet-calc-btn"
@@ -452,18 +453,6 @@ export default function MobilePartLibraryView({
               >
                 {isCalculating ? t.upload.processingStatus : t.partLibrary.runNesting}
               </Button>
-              {hasCalculatedCosts && (
-                <Button
-                  size="small"
-                  variant="contained"
-                  color="success"
-                  endIcon={<ArrowForwardIcon />}
-                  onClick={() => navigate('/nesting')}
-                  sx={{ minHeight: 38, borderRadius: 2, fontWeight: 700 }}
-                >
-                  {t.partLibrary.viewNesting}
-                </Button>
-              )}
             </>
           )}
         </Box>
@@ -922,11 +911,12 @@ export default function MobilePartLibraryView({
               </Button>
 
               <Button
-                variant={hasCalculatedCosts ? 'outlined' : 'contained'}
-                color="primary"
+                variant="contained"
+                color="success"
                 startIcon={
                   isCalculating ? <CircularProgress size={16} color="inherit" /> : <CalculateIcon />
                 }
+                endIcon={isCalculating ? undefined : <ArrowForwardIcon />}
                 disabled={isCalculating || validFiles.length === 0}
                 onClick={onRunNestingAndCalculateCost}
                 data-testid="partlibrary-mobile-calc-btn"
@@ -943,34 +933,10 @@ export default function MobilePartLibraryView({
                   ? isVi
                     ? 'Đang xếp phôi...'
                     : 'Nesting...'
-                  : hasCalculatedCosts
-                    ? isVi
-                      ? 'Tính lại'
-                      : 'Recalc'
-                    : isVi
-                      ? 'Tính & Xếp phôi'
-                      : 'Calculate & Nest'}
+                  : isVi
+                    ? 'Xếp phôi & Tính vật tư'
+                    : 'Nest & Price Material'}
               </Button>
-
-              {hasCalculatedCosts && (
-                <Button
-                  variant="contained"
-                  color="success"
-                  endIcon={<ArrowForwardIcon />}
-                  onClick={() => navigate('/nesting')}
-                  data-testid="partlibrary-mobile-next-nesting-btn"
-                  sx={{
-                    flex: 1.15,
-                    minHeight: 44,
-                    fontWeight: 800,
-                    borderRadius: 2,
-                    fontSize: '0.86rem',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {isVi ? 'Sơ đồ cắt' : 'Nesting'}
-                </Button>
-              )}
             </Box>
           </Stack>
         </MobileStickyActionBar>
